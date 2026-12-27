@@ -38,6 +38,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -148,19 +150,43 @@ private fun SongRow(
     track: Track,
     modifier: Modifier = Modifier,
     source: Detail.Collection? = null,
+    list: PagedList<Track>? = null,
     /** 재생하거나 재생목록에 넣거나 메뉴를 열 때 함께 부른다. */
     onUse: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val current by model.playback.state.collectAsState()
     val liked by model.playback.liked.collectAsState()
+    val selection = model.selection?.takeIf { it.list === list }
+    if (selection != null) {
+        val isSelected = track.uri in selection.uris
+        val toggle = { model.selection = selection.toggle(track) }
+        TrackRow(
+            track = track,
+            isCurrent = track.uri == current?.uri,
+            isPlaying = current?.isPlaying == true,
+            onClick = toggle,
+            onLongClick = toggle,
+            modifier = modifier.semantics { selected = isSelected },
+        ) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                    painterResource(if (isSelected) R.drawable.ic_circle_check else R.drawable.ic_circle),
+                    contentDescription = null,
+                    Modifier.size(24.dp),
+                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        return
+    }
     SwipeToQueue(isEnabled = !track.isLocal, onQueue = { onUse(); model.addToQueue(track) }, modifier) {
         TrackRow(
             track = track,
             isCurrent = track.uri == current?.uri,
             isPlaying = current?.isPlaying == true,
             onClick = { onUse(); onClick() },
-            onLongClick = { onUse(); model.menu = TrackMenu(track, source) },
+            onLongClick = { onUse(); model.menu = TrackMenu(track, source, list) },
         ) {
             // 아직 모르는 동안 빈 하트를 보여 주면 「좋아요 안 함」으로 잘못 읽힌다.
             val isLiked = liked[track.uri]
@@ -180,6 +206,8 @@ fun TrackListView(
     listState: LazyListState = rememberLazyListState(),
     /** 곡을 뺄 수 있는 플레이리스트. */
     source: Detail.Collection? = null,
+    /** 여러 곡을 고를 수 있는지. */
+    canSelect: Boolean = false,
     onUse: () -> Unit = {},
     header: (@Composable () -> Unit)? = null,
 ) {
@@ -188,7 +216,7 @@ fun TrackListView(
         if (header != null) item { header() }
         // 같은 곡이 두 번 들어 있을 수 있어 곡 주소를 키로 쓰지 않는다.
         itemsIndexed(tracks.items) { index, track ->
-            SongRow(model, track, Modifier.animateItem(), source, onUse) { model.play(tracks.items, index, contextUri) }
+            SongRow(model, track, Modifier.animateItem(), source, tracks.takeIf { canSelect }, onUse) { model.play(tracks.items, index, contextUri) }
         }
         listFooter(tracks, emptyText)
     }

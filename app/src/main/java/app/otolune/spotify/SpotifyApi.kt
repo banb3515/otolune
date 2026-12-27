@@ -32,6 +32,9 @@ class SpotifyApi(
 ) {
     private val blockedUntil = AtomicLong(0)
 
+    /** 요청 한도에 걸려 더 기다려야 하는 시간. */
+    val blockedForMs: Long get() = (blockedUntil.get() - now()).coerceAtLeast(0)
+
     suspend fun playlists(offset: Int): Page<Playlist> =
         get("/me/playlists", "limit" to PAGE_SIZE, "offset" to offset) ?: Page()
 
@@ -88,9 +91,18 @@ class SpotifyApi(
     }
 
     /** 자리를 지정할 수 없어, 같은 곡이 여러 번 들어 있으면 모두 빠진다. */
-    suspend fun removeFromPlaylist(playlistId: String, uri: String): PlaylistSnapshot {
-        val body = buildJsonObject { putJsonArray("items") { add(buildJsonObject { put("uri", uri) }) } }
-        return decode(send("DELETE", "/playlists/$playlistId/items", body = body))
+    suspend fun removeFromPlaylist(playlistId: String, uris: List<String>): PlaylistSnapshot =
+        uris.distinct().chunked(MAX_PLAYLIST_URIS).fold(PlaylistSnapshot()) { _, chunk ->
+            val body = buildJsonObject { putJsonArray("items") { chunk.forEach { add(buildJsonObject { put("uri", it) }) } } }
+            decode(send("DELETE", "/playlists/$playlistId/items", body = body))
+        }
+
+    suspend fun insertIntoPlaylist(playlistId: String, uri: String, position: Int): PlaylistSnapshot {
+        val body = buildJsonObject {
+            putJsonArray("uris") { add(uri) }
+            put("position", position)
+        }
+        return decode(send("POST", "/playlists/$playlistId/items", body = body))
     }
 
     suspend fun playlistSnapshot(playlistId: String): PlaylistSnapshot =

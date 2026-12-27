@@ -73,18 +73,23 @@ fun TrackMenus(model: AppViewModel, onLogin: () -> Unit) {
         }
     }
     model.karaokeTarget?.let { target -> GlassSheet(onDismiss = { model.karaokeTarget = null }) { KaraokeSheet(model, target) } }
-    model.adding?.let { track ->
-        GlassSheet(onDismiss = { model.adding = null }) { PlaylistPicker(model, track) { model.adding = null } }
+    model.adding?.let { add ->
+        GlassSheet(onDismiss = { model.adding = null }) { PlaylistPicker(model, add) { model.adding = null } }
     }
-    model.naming?.let { NamePlaylistDialog(onDismiss = { model.naming = null }) { name -> model.createPlaylist(name, it.track) } }
+    model.repeating?.let { RepeatDialog(model, it) }
+    model.naming?.let { NamePlaylistDialog(onDismiss = { model.naming = null }) { name -> model.createPlaylist(name, it.add) } }
     editing?.let { title -> EditReadingDialog(title) { editing = null } }
     model.removal?.let { pending ->
         GlassDialog(
-            title = stringResource(R.string.remove_song, pending.track.name),
+            title = pending.tracks.singleOrNull()?.let { stringResource(R.string.remove_song, it.name) }
+                ?: stringResource(R.string.remove_songs, pending.copies),
             confirm = stringResource(R.string.remove_all),
             onConfirm = pending.remove,
             onDismiss = { model.removal = null },
-        ) { Text(stringResource(R.string.remove_all_description, pending.copies)) }
+        ) {
+            val description = if (pending.tracks.size == 1) R.string.remove_all_description else R.string.remove_songs_description
+            Text(stringResource(description, pending.copies))
+        }
     }
     if (model.needsReconnect) {
         GlassDialog(
@@ -101,7 +106,10 @@ private fun TrackMenuContent(model: AppViewModel, menu: TrackMenu, onEdit: (Stri
     Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
 ) {
     var track by remember(menu) { mutableStateOf(menu.track) }
-    LaunchedEffect(menu) { track = model.fullTrack(menu.track) }
+    LaunchedEffect(menu) {
+        model.refreshLibraryIndex()
+        track = model.fullTrack(menu.track)
+    }
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -124,12 +132,15 @@ private fun TrackMenuContent(model: AppViewModel, menu: TrackMenu, onEdit: (Stri
         MenuRow(icon, label, detail) { onDone(); action() }
 
     Entry(R.drawable.ic_queue_add, stringResource(R.string.add_to_queue)) { model.addToQueue(track) }
+    Entry(R.drawable.ic_add, stringResource(R.string.add_to_playlist), placesOf(model, track)) { model.choosePlaylistFor(PendingAdd(listOf(track))) }
     if (karaokeBrands.isNotEmpty()) {
         Entry(R.drawable.ic_mic, stringResource(R.string.karaoke_title)) { model.karaokeTarget = KaraokeTarget(track.name, track.artistNames) }
     }
-    Entry(R.drawable.ic_add, stringResource(R.string.add_to_playlist)) { model.choosePlaylistFor(track) }
     menu.source?.let { source ->
-        Entry(R.drawable.ic_remove, stringResource(R.string.remove_from_playlist)) { model.removeFromPlaylist(source, track) }
+        Entry(R.drawable.ic_remove, stringResource(R.string.remove_from_playlist)) { model.removeFromPlaylist(source, listOf(track)) }
+    }
+    menu.list?.let { list ->
+        Entry(R.drawable.ic_select, stringResource(R.string.select_songs)) { model.selection = Selection(list, menu.source, setOf(menu.track.uri)) }
     }
     track.album?.takeIf { it.id != null }?.let { album ->
         Entry(R.drawable.ic_album, stringResource(R.string.go_to_album), titleWithReading(album.name)) { model.openAlbum(album) }
@@ -145,6 +156,51 @@ private fun TrackMenuContent(model: AppViewModel, menu: TrackMenu, onEdit: (Stri
         }
     }
     Entry(R.drawable.ic_share, stringResource(R.string.share)) { share(context, track) }
+}
+
+/** 곡이 담긴 내 플레이리스트. 다 읽지 못했으면 없다고 하지 않는다. */
+@Composable
+private fun placesOf(model: AppViewModel, track: Track): AnnotatedString? {
+    val members by model.libraryIndex.members.collectAsState()
+    val loaded by model.libraryIndex.loaded.collectAsState()
+    val playlists = model.editablePlaylists
+    val names = remember(members, track, playlists) {
+        playlists.filter { members[it.id].orEmpty().any(track::isSameSong) }.joinToString { it.name }
+    }
+    return when {
+        names.isNotEmpty() -> AnnotatedString(stringResource(R.string.playlists_with_song, names))
+        model.isIndexing && playlists.any { it.id !in loaded } -> AnnotatedString(stringResource(R.string.playlists_checking))
+        !model.playlists.hasMore && playlists.isNotEmpty() && playlists.all { it.id in loaded } -> AnnotatedString(stringResource(R.string.playlists_without_song))
+        else -> null
+    }
+}
+
+@Composable
+private fun RepeatDialog(model: AppViewModel, pending: PendingRepeat) {
+    val add = pending.add
+    val known = add.tracks.size - pending.fresh.size
+    val isMove = add.from != null
+    val name = pending.playlist.name
+    GlassDialog(
+        title = if (add.tracks.size == 1) stringResource(R.string.repeat_title) else stringResource(R.string.repeat_title_many, known),
+        confirm = stringResource(
+            when {
+                isMove -> R.string.repeat_move
+                pending.fresh.isEmpty() -> R.string.repeat_add
+                else -> R.string.repeat_add_new
+            },
+        ),
+        onConfirm = { model.confirmAdd(pending.playlist, add, if (isMove || pending.fresh.isNotEmpty()) pending.fresh else add.tracks) },
+        onDismiss = { model.repeating = null },
+    ) {
+        Text(
+            when {
+                isMove -> stringResource(R.string.repeat_move_description, name, pending.fresh.size)
+                pending.fresh.isEmpty() -> stringResource(R.string.repeat_add_description, name)
+                else -> stringResource(R.string.repeat_add_new_description, name, pending.fresh.size)
+            },
+        )
+    }
 }
 
 private fun share(context: Context, track: Track) {
@@ -167,14 +223,16 @@ private fun MenuRow(@DrawableRes icon: Int, label: String, detail: AnnotatedStri
 }
 
 @Composable
-private fun PlaylistPicker(model: AppViewModel, track: Track, onDone: () -> Unit) {
+private fun PlaylistPicker(model: AppViewModel, add: PendingAdd, onDone: () -> Unit) {
     val playlists = model.playlists
+    val members by model.libraryIndex.members.collectAsState()
+    val choices = model.editablePlaylists.filter { it.id != add.from?.playlist?.id }
     // 보관함을 연 적이 없으면 첫 쪽만 있다.
     LaunchedEffect(playlists.items.size, playlists.isLoading) { if (playlists.error == null) playlists.loadMore() }
     LazyColumn(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         item {
             Text(
-                stringResource(R.string.add_to_playlist),
+                stringResource(if (add.from == null) R.string.add_to_playlist else R.string.move_to_playlist),
                 Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.titleLarge,
             )
@@ -182,12 +240,14 @@ private fun PlaylistPicker(model: AppViewModel, track: Track, onDone: () -> Unit
         item {
             MenuRow(R.drawable.ic_add, stringResource(R.string.playlist_new)) {
                 onDone()
-                model.nameNewPlaylist(track)
+                model.nameNewPlaylist(add)
             }
         }
-        items(model.editablePlaylists, key = { it.id }) { playlist ->
+        items(choices, key = { it.id }) { playlist ->
+            val inside = members[playlist.id].orEmpty()
+            val known = remember(inside, add) { add.tracks.count { track -> inside.any(track::isSameSong) } }
             Row(
-                Modifier.fillMaxWidth().pressable(pressedScale = 0.98f) { onDone(); model.addToPlaylist(playlist, track) }
+                Modifier.fillMaxWidth().pressable(pressedScale = 0.98f) { onDone(); model.addToPlaylist(playlist, add) }
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -195,11 +255,17 @@ private fun PlaylistPicker(model: AppViewModel, track: Track, onDone: () -> Unit
                 Cover(playlist.cover, 48.dp)
                 Column(Modifier.weight(1f)) {
                     Text(titleWithReading(playlist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    countText(playlist.trackCount)?.let { SecondaryText(it) }
+                    val note = when {
+                        known == 0 -> null
+                        add.tracks.size == 1 -> stringResource(R.string.already_added)
+                        else -> stringResource(R.string.already_added_count, known)
+                    }
+                    SecondaryText(listOfNotNull(countText(playlist.trackCount), note).joinToString(" · "))
                 }
+                if (known > 0) Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
             }
         }
-        if (model.editablePlaylists.isEmpty()) item { ListFooter(playlists, stringResource(R.string.playlist_none_editable)) }
+        if (choices.isEmpty()) item { ListFooter(playlists, stringResource(R.string.playlist_none_editable)) }
     }
 }
 

@@ -4,9 +4,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.otolune.Message
+import app.otolune.R
+import app.otolune.UserException
 import app.otolune.library.moving
+import app.otolune.spotify.CopyRemover
+import app.otolune.spotify.PendingRestore
 import app.otolune.spotify.PlaylistSnapshot
 import app.otolune.spotify.SpotifyApi
+import app.otolune.spotify.SpotifyException
 import app.otolune.spotify.Track
 import app.otolune.userMessage
 import java.io.IOException
@@ -23,9 +28,10 @@ class PlaylistEditor(
     private val scope: CoroutineScope,
     private val playlistId: String,
     private val api: SpotifyApi,
+    private val copyRemover: CopyRemover,
     private val onError: (IOException) -> Unit,
-    /** 곡 수가 달라진 만큼 알린다. */
-    private val onCountChanged: (Int) -> Unit,
+    /** 빠진 자리의 수와, 더는 남아 있지 않은 곡의 주소를 알린다. */
+    private val onRemoved: (count: Int, uris: List<String>) -> Unit,
 ) {
     var slots by mutableStateOf<List<Slot>>(emptyList())
         private set
@@ -48,13 +54,23 @@ class PlaylistEditor(
         error = null
         scope.launch {
             try {
-                val current = api.playlistSnapshot(playlistId)
-                slots = fetchAll()
-                snapshot = current
+                copyRemover.whenIdle { fetchStable() }
             } catch (e: IOException) {
                 error = e.userMessage()
             }
             isLoading = false
+        }
+    }
+
+    /** 받는 동안 다른 기기에서 바꾸면 자리가 어긋나므로 다시 받는다. */
+    private suspend fun fetchStable() {
+        repeat(MAX_FETCHES) {
+            val before = api.playlistSnapshot(playlistId)
+            val all = fetchAll()
+            val after = api.playlistSnapshot(playlistId)
+            slots = all
+            snapshot = after
+            if (before == after) return
         }
     }
 
@@ -105,9 +121,38 @@ class PlaylistEditor(
         val removed = slots.size - left.size
         slots = left
         save {
-            snapshot = api.removeFromPlaylist(playlistId, track.uri)
-            onCountChanged(-removed)
+            snapshot = api.removeFromPlaylist(playlistId, listOf(track.uri))
+            onRemoved(removed, listOf(track.uri))
         }
+    }
+
+    /** 고른 중복을 뺀다. */
+    fun removeExtras(groups: List<DuplicateGroup>) {
+        val before = slots
+        val plan = cleanupPlan(before, groups)
+        val extras = groups.flatMap { it.extras }.map { it.id }.toSet()
+        slots = slots.filterNot { it.id in extras }
+        val removedCount = before.count { it.track?.uri in plan.removed }
+        save {
+            copyRemover.whileCleaning {
+                if (plan.removed.isNotEmpty()) {
+                    snapshot = api.removeFromPlaylist(playlistId, plan.removed)
+                    onRemoved(removedCount, plan.removed)
+                }
+                plan.restored.forEach { keepOne(it) }
+            }
+        }
+    }
+
+    private suspend fun keepOne(song: CleanupPlan.Restored) {
+        snapshot = try {
+            copyRemover.keepOne(PendingRestore(playlistId, song.uri, song.name, song.position))
+        } catch (e: SpotifyException) {
+            throw e
+        } catch (e: IOException) {
+            throw UserException(Message(R.string.duplicates_restore_failed, song.name), e)
+        }
+        onRemoved(song.extras, emptyList())
     }
 
     fun afterSaving(action: () -> Unit) {
@@ -129,5 +174,9 @@ class PlaylistEditor(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val MAX_FETCHES = 3
     }
 }

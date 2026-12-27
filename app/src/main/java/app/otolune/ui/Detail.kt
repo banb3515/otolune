@@ -36,11 +36,25 @@ sealed interface Detail {
     }
 }
 
-/** 곡을 길게 눌러 여는 메뉴. source 는 그 곡이 들어 있는, 고칠 수 있는 플레이리스트다. */
-data class TrackMenu(val track: Track, val source: Detail.Collection? = null)
+/** 곡을 길게 눌러 여는 메뉴. source 는 그 곡이 들어 있는, 고칠 수 있는 플레이리스트고, list 는 여러 곡을 고를 수 있는 목록이다. */
+data class TrackMenu(val track: Track, val source: Detail.Collection? = null, val list: PagedList<Track>? = null)
 
-/** track 이 있으면 만들자마자 그 곡을 넣는다. */
-data class NewPlaylist(val track: Track?)
+/** 플레이리스트에 넣을 곡. from 이 있으면 넣은 뒤 그곳에서 뺀다. */
+data class PendingAdd(val tracks: List<Track>, val from: Detail.Collection? = null)
 
-/** 같은 곡이 여러 번 들어 있어, 모두 빼도 되는지 묻는 중이다. */
-class PendingRemoval(val track: Track, val copies: Int, val remove: () -> Unit)
+/** 고른 플레이리스트에 이미 있는 곡이 있어 묻는 중이다. fresh 는 아직 없는 곡이다. */
+class PendingRepeat(val playlist: Playlist, val add: PendingAdd, val fresh: List<Track>)
+
+/** add 가 있으면 만들자마자 그 곡을 넣는다. */
+data class NewPlaylist(val add: PendingAdd?)
+
+/** 여러 곡을 빼거나 같은 곡이 여러 번 들어 있어, 모두 빼도 되는지 묻는 중이다. */
+class PendingRemoval(val tracks: List<Track>, val copies: Int, val remove: () -> Unit)
+
+/** 목록 하나에서 여러 곡을 고르는 중이다. */
+data class Selection(val list: PagedList<Track>, val source: Detail.Collection?, val uris: Set<String>) {
+    /** 고른 순서가 아니라 목록에 놓인 순서다. */
+    val tracks: List<Track> get() = list.items.filter { it.uri in uris }.distinctBy { it.uri }
+
+    fun toggle(track: Track) = copy(uris = if (track.uri in uris) uris - track.uri else uris + track.uri)
+}

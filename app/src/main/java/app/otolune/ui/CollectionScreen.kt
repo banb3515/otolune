@@ -108,11 +108,46 @@ private fun TracksPage(
     }
     Box(Modifier.fillMaxSize().background(background)) {
         Box(Modifier.statusBarsPadding()) {
-            TrackListView(model, tracks, stringResource(R.string.collection_empty), heading.uri, listState, source) {
+            TrackListView(model, tracks, stringResource(R.string.collection_empty), heading.uri, listState, source, canSelect = true) {
                 CollectionHeader(model, heading, tracks)
             }
         }
-        CollectionBar(heading.title, tint, hasBar, model::goBack, actions)
+        val selection = model.selection?.takeIf { it.list === tracks }
+        if (selection != null) {
+            SelectionBar(model, selection, tint)
+        } else {
+            CollectionBar(heading.title, tint, hasBar, model::goBack) {
+                if (tracks.items.isNotEmpty()) {
+                    ActionIcon(R.drawable.ic_select, stringResource(R.string.select_songs), iconSize = 22.dp) {
+                        model.selection = Selection(tracks, source, emptySet())
+                    }
+                }
+                actions()
+            }
+        }
+    }
+}
+
+/** 고른 곡을 한꺼번에 플레이리스트에 넣거나, 옮기거나, 뺀다. */
+@Composable
+private fun SelectionBar(model: AppViewModel, selection: Selection, tint: Color) = Row(
+    Modifier.fillMaxWidth().background(tint).statusBarsPadding().padding(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    val tracks = selection.tracks
+    val source = selection.source
+    ActionIcon(R.drawable.ic_close, stringResource(R.string.cancel), iconSize = 22.dp, onClick = model::goBack)
+    Text(
+        if (tracks.isEmpty()) stringResource(R.string.select_songs) else stringResource(R.string.selected_count, tracks.size),
+        Modifier.weight(1f).padding(horizontal = 4.dp),
+        style = MaterialTheme.typography.titleMedium,
+        maxLines = 1,
+    )
+    if (tracks.isEmpty()) return@Row
+    ActionIcon(R.drawable.ic_add, stringResource(R.string.add_to_playlist)) { model.choosePlaylistFor(PendingAdd(tracks)) }
+    if (source != null) {
+        ActionIcon(R.drawable.ic_move, stringResource(R.string.move_to_playlist)) { model.choosePlaylistFor(PendingAdd(tracks, source)) }
+        ActionIcon(R.drawable.ic_remove, stringResource(R.string.remove_from_playlist)) { model.removeFromPlaylist(source, tracks) }
     }
 }
 

@@ -3,7 +3,9 @@ package app.otolune
 import app.otolune.playback.NowPlaying
 import app.otolune.playback.Source
 import app.otolune.spotify.Artist
+import app.otolune.spotify.CopyRemover
 import app.otolune.spotify.NotLoggedInException
+import app.otolune.spotify.PendingRestore
 import app.otolune.spotify.PlaylistSnapshot
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
@@ -212,7 +214,7 @@ class SpotifyTest {
         login()
         repeat(4) { reply(200, """{"snapshot_id":"s"}""") }
         api.addToPlaylist("p", List(150) { "spotify:track:$it" })
-        api.removeFromPlaylist("p", "spotify:track:a")
+        api.removeFromPlaylist("p", listOf("spotify:track:a"))
         api.movePlaylistItem("p", from = 0, to = 2)
         repeat(2) { assertEquals("POST", server.takeRequest().method) }
         server.takeRequest().run {
@@ -222,6 +224,78 @@ class SpotifyTest {
         }
         // Spotify 는 옮기기 전의 자리를 기준으로 「이 앞에 넣기」를 받는다.
         assertEquals("""{"range_start":0,"insert_before":3}""", server.takeRequest().body!!.utf8())
+    }
+
+    private val pending = MemorySettings()
+    private val copyRemover by lazy { CopyRemover(api, pending, retryWaitsMs = listOf(0, 0)) }
+    private val song = PendingRestore("p", "spotify:track:a", "곡", position = 5)
+
+    private fun page(vararg ids: String) = ids.joinToString(",", """{"items":[""", """],"total":1}""") {
+        """{"item":{"uri":"spotify:track:$it","name":"$it"}}"""
+    }
+
+    private fun methods(count: Int) = List(count) { server.takeRequest().run { "$method ${body?.utf8()?.substringAfter("position", "").orEmpty()}" } }
+
+    @Test
+    fun `여러 번 담긴 곡을 빼고 하나를 제자리에 넣는다`() = runBlocking {
+        login()
+        repeat(2) { reply(200, """{"snapshot_id":"s$it"}""") }
+        assertEquals("s1", copyRemover.keepOne(song).id)
+        assertEquals(listOf("DELETE ", "POST \":5}"), methods(2))
+        copyRemover.finishPending()
+        assertEquals(null, pending["pending"])
+    }
+
+    @Test
+    fun `다시 넣지 못한 곡은 적어 두었다가 다음에 넣는다`() = runBlocking {
+        login()
+        reply(200, """{"snapshot_id":"s"}""")
+        repeat(3) { reply(500, "{}") }
+        assertThrows(java.io.IOException::class.java) { runBlocking { copyRemover.keepOne(song) } }
+        methods(4)
+        reply(200, page("b", "c"))
+        reply(200, """{"snapshot_id":"s"}""")
+        CopyRemover(api, pending).finishPending()
+        assertEquals(listOf("GET ", "POST \":2}"), methods(2))
+        assertEquals(null, pending["pending"])
+    }
+
+    @Test
+    fun `못 넣은 곡이 남아 있으면 그 곡부터 넣고 정리한다`() = runBlocking {
+        login()
+        reply(200, """{"snapshot_id":"s"}""")
+        repeat(3) { reply(500, "{}") }
+        assertThrows(java.io.IOException::class.java) { runBlocking { copyRemover.keepOne(song) } }
+        methods(4)
+        repeat(3) { reply(500, "{}") }
+        var isStarted = false
+        assertThrows(java.io.IOException::class.java) { runBlocking { copyRemover.whileCleaning { isStarted = true } } }
+        assertEquals(false, isStarted)
+        methods(3)
+        reply(200, page("b", "c"))
+        reply(200, """{"snapshot_id":"s"}""")
+        copyRemover.whileCleaning { assertEquals(null, pending["pending"]) }
+        assertEquals(listOf("GET ", "POST \":2}"), methods(2))
+    }
+
+    @Test
+    fun `넣었는데 응답만 놓쳤으면 두 번 넣지 않는다`() = runBlocking {
+        login()
+        reply(200, """{"snapshot_id":"s"}""")
+        reply(502, "{}")
+        reply(200, page("b", "a"))
+        reply(200, """{"snapshot_id":"now"}""")
+        assertEquals("now", copyRemover.keepOne(song).id)
+        assertEquals(listOf("DELETE ", "POST \":5}", "GET ", "GET "), methods(4))
+    }
+
+    @Test
+    fun `Spotify 가 빼기를 거절하면 아무것도 넣지 않는다`() = runBlocking {
+        login()
+        reply(403, "{}")
+        assertThrows(SpotifyException::class.java) { runBlocking { copyRemover.keepOne(song) } }
+        assertEquals(null, pending["pending"])
+        assertEquals(listOf("DELETE "), methods(1))
     }
 
     @Test

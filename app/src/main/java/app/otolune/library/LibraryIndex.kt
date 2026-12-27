@@ -10,15 +10,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** 곡을 가져올 곳. 좋아요 표시한 곡이나 플레이리스트 하나다. */
-class TrackSource(val id: String, val fetch: suspend (offset: Int) -> Page<Track>)
+/** 곡을 가져올 곳. 좋아요 표시한 곡이나 플레이리스트 하나다. version 이 달라지면 다시 읽는다. */
+class TrackSource(val id: String, val version: String? = null, val fetch: suspend (offset: Int) -> Page<Track>)
 
 /**
- * 좋아요 표시한 곡과 내 플레이리스트에서 발음으로 곡을 찾는다. Spotify 검색은 발음을 모른다.
+ * 좋아요 표시한 곡과 내 플레이리스트에서 발음으로 곡을 찾고, 곡이 어디에 담겼는지 안다. Spotify 검색은 발음을 모른다.
  * 곡 정보는 메모리에만 두며 앱을 끄면 사라진다.
  */
 class LibraryIndex(
@@ -31,7 +32,8 @@ class LibraryIndex(
 
     /** 곡을 더하는 일과 발음을 다시 만드는 일이 겹치면 한쪽이 사라진다. */
     private val editing = Mutex()
-    private val loaded = mutableSetOf<String>()
+    private val _loaded = MutableStateFlow<Map<String, String?>>(emptyMap())
+    private val _members = MutableStateFlow<Map<String, List<Track>>>(emptyMap())
     private val entries = MutableStateFlow<Map<String, Entry>>(emptyMap())
     private var keysRevision = pronunciation.revision.value
     private val _size = MutableStateFlow(0)
@@ -39,25 +41,48 @@ class LibraryIndex(
     /** 지금까지 읽은 곡 수. 늘어나면 다시 찾아 볼 때다. */
     val size: StateFlow<Int> = _size.asStateFlow()
 
-    /** 아직 읽지 않은 곳만 읽는다. 중간에 실패하면 다음에 부를 때 그곳부터 다시 읽는다. */
-    suspend fun load(sources: List<TrackSource>) = loading.withLock {
-        for (source in sources) {
-            if (source.id in loaded) continue
-            try {
-                loadAll(source)
-                loaded += source.id
-            } catch (e: IOException) {
-                Log.w(TAG, "보관함을 모두 읽지 못했습니다: ${e.message}")
-                return@withLock
-            }
-        }
+    /** 끝까지 읽은 곳과 그때의 version. */
+    val loaded: StateFlow<Map<String, String?>> = _loaded.asStateFlow()
+
+    /** 곳마다 담긴 곡. 읽는 중이면 읽은 만큼만 있다. */
+    val members: StateFlow<Map<String, List<Track>>> = _members.asStateFlow()
+
+    fun contains(sourceId: String, track: Track): Boolean = _members.value[sourceId].orEmpty().any(track::isSameSong)
+
+    /** 앱에서 직접 바꾼 것은 다시 읽지 않고 옮긴다. */
+    fun added(sourceId: String, tracks: List<Track>) = edit(sourceId) { it + tracks }
+
+    fun removed(sourceId: String, uris: Collection<String>) = edit(sourceId) { list -> list.filterNot { it.uri in uris } }
+
+    private fun edit(sourceId: String, change: (List<Track>) -> List<Track>) =
+        _members.update { all -> all[sourceId]?.let { all + (sourceId to change(it)) } ?: all }
+
+    /** 아직 읽지 않은 곳만 읽고, 모두 읽었는지 돌려준다. 중간에 실패하면 다음에 부를 때 그곳부터 다시 읽는다. */
+    suspend fun load(sources: List<TrackSource>): Boolean = sources.all { source ->
+        // 한 곳씩 잠가, 급한 곳이 전부 끝날 때까지 기다리지 않게 한다.
+        loading.withLock { isLoaded(source) || tryLoad(source) }
+    }
+
+    private fun isLoaded(source: TrackSource) = source.id in _loaded.value && _loaded.value[source.id] == source.version
+
+    private suspend fun tryLoad(source: TrackSource): Boolean = try {
+        loadAll(source)
+        _loaded.update { it + (source.id to source.version) }
+        true
+    } catch (e: IOException) {
+        Log.w(TAG, "보관함을 모두 읽지 못했습니다: ${e.message}")
+        false
     }
 
     private suspend fun loadAll(source: TrackSource) {
         var offset = 0
+        _loaded.update { it - source.id }
+        _members.update { it + (source.id to emptyList()) }
         while (true) {
             val page = source.fetch(offset)
-            add(page.items.filterNotNull().filterNot { it.isLocal })
+            val tracks = page.items.filterNotNull().filterNot { it.isLocal }
+            added(source.id, tracks)
+            add(tracks)
             offset += page.items.size
             if (page.next == null || page.items.isEmpty()) return
             // 요청 한도에 걸려 화면의 다른 요청까지 막히지 않게 한다.
@@ -104,7 +129,8 @@ class LibraryIndex(
     }
 
     suspend fun clear() = loading.withLock {
-        loaded.clear()
+        _loaded.value = emptyMap()
+        _members.value = emptyMap()
         entries.value = emptyMap()
         _size.value = 0
     }

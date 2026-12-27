@@ -1,5 +1,6 @@
 package app.otolune.spotify
 
+import kotlin.math.abs
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -42,7 +43,15 @@ data class Track(
     /** 목록용 작은 표지. Spotify 는 큰 것부터 준다. */
     val thumbnail: String? get() = album?.images?.lastOrNull { (it.width ?: 0) >= MIN_THUMBNAIL }?.url ?: cover
     val cover: String? get() = album?.images?.firstOrNull()?.url
+
+    /** 싱글과 앨범에 따로 실린 같은 곡도 알아본다. 길이가 다르면 다른 버전으로 본다. */
+    fun isSameSong(other: Track): Boolean = uri == other.uri ||
+        (songKey == other.songKey && abs(durationMs - other.durationMs) <= SAME_SONG_MS)
+
+    val songKey: String get() = "$name\n$artistNames".lowercase()
 }
+
+private const val SAME_SONG_MS = 3_000L
 
 // Track 의 private companion 에 두면 직렬화 코드가 다른 클래스에서 접근하지 못해 앱이 죽는다.
 private const val MIN_THUMBNAIL = 160
@@ -76,6 +85,8 @@ data class Playlist(
     val items: PlaylistSize? = null,
     val tracks: PlaylistSize? = null,
     @SerialName("collaborative") val isCollaborative: Boolean = false,
+    /** 곡이 바뀔 때마다 달라진다. */
+    @SerialName("snapshot_id") val snapshotId: String? = null,
 ) {
     val cover: String? get() = images?.firstOrNull()?.url
     val trackCount: Int? get() = (items ?: tracks)?.total

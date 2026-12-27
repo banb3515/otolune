@@ -19,6 +19,7 @@ import app.otolune.reading.PronunciationStore
 import app.otolune.reading.ReadingScript
 import app.otolune.release.ReleaseWatcher
 import app.otolune.release.scheduleReleaseCheck
+import app.otolune.spotify.CopyRemover
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.update.UpdateChecker
@@ -79,6 +80,7 @@ class AppGraph(private val context: Context) {
         BuildConfig.SPOTIFY_ACCOUNTS_URL,
     )
     val api = SpotifyApi(auth, http, BuildConfig.SPOTIFY_API_URL)
+    val copyRemover = CopyRemover(api, settings("copy_remover"))
     val phoneSession = PhoneSession(context)
     private val waker = SpotifyWaker(context, phoneSession)
     val playback = PlaybackRepository(scope, phoneSession, api, auth, waker)

@@ -66,6 +66,25 @@ class LibraryIndexTest {
     }
 
     @Test
+    fun `곡이 담긴 곳을 알고 앱에서 바꾼 것을 따라간다`() = runBlocking {
+        var calls = 0
+        fun list(version: String, vararg tracks: Track) = TrackSource("list", version) {
+            calls++
+            Page(tracks.toList(), null, tracks.size)
+        }
+        index.load(listOf(list("1", heaven)))
+        assertEquals(true, index.contains("list", heaven.copy(uri = "spotify:track:album")))
+        assertEquals(false, index.contains("list", night))
+        index.added("list", listOf(night))
+        index.removed("list", listOf(heaven.uri))
+        assertEquals(listOf(false, true), listOf(heaven, night).map { index.contains("list", it) })
+        index.load(listOf(list("1", heaven)))
+        assertEquals(1, calls)
+        index.load(listOf(list("2", tokyo)))
+        assertEquals(listOf(false, true), listOf(night, tokyo).map { index.contains("list", it) })
+    }
+
+    @Test
     fun `장음과 띄어쓰기 차이는 무시한다`() {
         assertEquals(searchKey("Tokyo"), searchKey("Tōkyō"))
         assertEquals(searchKey("tokyo"), searchKey("Tou kyou"))

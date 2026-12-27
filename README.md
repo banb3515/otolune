@@ -43,6 +43,9 @@
 - **Notification player.** Shows the reading next to the title, and stays, paused, after Spotify closes. Press play there and Spotify wakes up and picks up where you left off.
 - **Double-tap to like.** On the player screen, double-tap the cover to like a song, or swipe it to skip.
 - **Karaoke numbers.** Shows the TJ and KY numbers for Korean karaoke rooms on the player screen and in the song menu. Off by default; turn it on in settings.
+- **Where a song is saved.** The song menu shows which of your playlists already have the song, and Otolune asks before adding it twice.
+- **Duplicate cleanup.** The playlist editor finds songs added more than once and keeps one copy of those you choose.
+- **Select several songs.** Add, move, or remove many songs at once.
 - **New release alerts.** Checks once a day and notifies you when artists you choose release an album or single.
 - **Sleep timer.** Pauses the music after 5 minutes to 2 hours, a time you set, or when the current song ends, with an optional fade-out.
 - **Volume of other devices.** Change the volume of a computer or speaker from the device list, if it allows it.

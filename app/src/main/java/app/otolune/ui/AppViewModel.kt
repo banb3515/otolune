@@ -9,6 +9,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.otolune.App
@@ -33,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.buffer
@@ -69,7 +71,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var karaokeTarget by mutableStateOf<KaraokeTarget?>(null)
 
     /** 플레이리스트에 넣으려고 고르는 중인 곡. */
-    var adding by mutableStateOf<Track?>(null)
+    var adding by mutableStateOf<PendingAdd?>(null)
+    var repeating by mutableStateOf<PendingRepeat?>(null)
+
+    /** 여러 곡을 고르는 중이면 있다. */
+    var selection by mutableStateOf<Selection?>(null)
+    val libraryIndex = graph.libraryIndex
+    private var indexing: Job? = null
+    var isIndexing by mutableStateOf(false)
+        private set
 
     /** 새 플레이리스트의 이름을 받는 중이면 있다. */
     var naming by mutableStateOf<NewPlaylist?>(null)
@@ -131,11 +141,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             auth.isLoggedIn.collect { isLoggedIn ->
                 details = emptyList()
                 userId = null
+                selection = null
+                indexing?.cancel()
                 graph.libraryIndex.clear()
                 if (isLoggedIn) {
                     playlists.reload()
                     liked.reload()
                     launch { orNotify(::loadUserId) }
+                    launch { orNotify(graph.copyRemover::finishPending) }
                 }
             }
         }
@@ -150,6 +163,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val canGoBack: Boolean get() = detail != null || tab != Tab.HOME
 
     fun goBack() {
+        if (selection != null) {
+            selection = null
+            return
+        }
         val closed = detail
         if (closed == null) {
             tab = Tab.HOME
@@ -164,6 +181,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(next: Tab) {
+        selection = null
         details = emptyList()
         tab = next
     }
@@ -171,6 +189,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** 재생 화면에서 열어도 보이도록 재생 화면은 내린다. */
     private fun open(next: Detail) {
         isPlayerOpen = false
+        selection = null
         if (detail?.key != next.key) details = details + next
     }
 
@@ -224,8 +243,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPlaylistEditor(playlist: Playlist) = withEditPermission {
-        val editor = PlaylistEditor(viewModelScope, playlist.id, graph.api, playback::notify) { change ->
-            changeCount(playlist.id, change)
+        val editor = PlaylistEditor(viewModelScope, playlist.id, graph.api, graph.copyRemover, playback::notify) { count, uris ->
+            changeCount(playlist.id, -count)
+            libraryIndex.removed(playlist.id, uris)
         }
         editor.load()
         open(Detail.PlaylistEdit(playlist, editor))
@@ -235,44 +255,99 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (userId == null) userId = graph.api.profile().id
     }
 
-    fun choosePlaylistFor(track: Track) = withEditPermission {
-        adding = track
-        launch { orNotify(::loadUserId) }
+    fun choosePlaylistFor(add: PendingAdd) = withEditPermission {
+        refreshLibraryIndex()
+        if (add.from == null) {
+            adding = add
+            return@withEditPermission
+        }
+        launch {
+            val copies = copiesIn(add.from, add.tracks) ?: return@launch
+            // 옮기면 원래 자리의 같은 곡이 모두 빠진다.
+            if (copies > add.tracks.size) removal = PendingRemoval(add.tracks, copies) { adding = add } else adding = add
+        }
     }
 
-    fun nameNewPlaylist(track: Track? = null) = withEditPermission { naming = NewPlaylist(track) }
+    /** 끝까지 읽어야 답할 수 있는 일 앞에 부른다. 읽지 못하면 안내하고 false 다. */
+    private suspend fun ensureIndexed(playlist: Playlist): Boolean {
+        if (playlist.id in libraryIndex.loaded.value) return true
+        playback.announce(Message(R.string.playlists_checking))
+        val isLoaded = libraryIndex.load(listOf(sourceOf(playlist)))
+        if (!isLoaded) playback.announce(Message(R.string.playlists_check_failed))
+        return isLoaded
+    }
 
-    fun createPlaylist(name: String, track: Track?) = launch {
+    /** 고른 곡이 차지한 자리의 수. 목록을 다 내리지 않았으면 끝까지 읽어서 센다. */
+    private suspend fun copiesIn(source: Detail.Collection, tracks: List<Track>): Int? {
+        val uris = tracks.map { it.uri }.toSet()
+        if (!source.tracks.hasMore) return source.tracks.items.count { it.uri in uris }
+        val playlist = source.playlist ?: return null
+        if (!ensureIndexed(playlist)) return null
+        return libraryIndex.members.value[playlist.id].orEmpty().count { it.uri in uris }
+    }
+
+    private fun sourceOf(playlist: Playlist) = TrackSource(playlist.id, playlist.snapshotId) { offset -> playlistPage(playlist.id, offset) }
+
+    fun nameNewPlaylist(add: PendingAdd? = null) = withEditPermission { naming = NewPlaylist(add) }
+
+    fun createPlaylist(name: String, add: PendingAdd?) = launch {
         val created = orNotify { graph.api.createPlaylist(name) } ?: return@launch
         playlists.edit { listOf(created) + it }
-        if (track != null) addTo(created, track)
+        if (add != null) addTo(created, add, add.tracks)
     }
 
-    fun addToPlaylist(playlist: Playlist, track: Track) = launch { addTo(playlist, track) }
-
-    private suspend fun addTo(playlist: Playlist, track: Track) {
-        orNotify { graph.api.addToPlaylist(playlist.id, listOf(track.uri)) } ?: return
-        changeCount(playlist.id, 1)
-        playback.announce(Message(R.string.playlist_added, playlist.name))
+    /** 이미 있는 곡이 있으면 먼저 묻는다. */
+    fun addToPlaylist(playlist: Playlist, add: PendingAdd) = launch {
+        if (!ensureIndexed(playlist)) return@launch
+        val fresh = add.tracks.filterNot { libraryIndex.contains(playlist.id, it) }
+        if (fresh.size == add.tracks.size) confirmAdd(playlist, add, fresh) else repeating = PendingRepeat(playlist, add, fresh)
     }
 
-    fun removeFromPlaylist(source: Detail.Collection, track: Track) = withEditPermission {
-        val playlist = source.playlist ?: return@withEditPermission
-        confirmRemoval(track, source.tracks.items.count { it.uri == track.uri }) { removeAll(playlist, source, track) }
-    }
+    /** 옮기는 곡은 모두 원래 자리에서 빠지고, tracks 만 새로 들어간다. */
+    fun confirmAdd(playlist: Playlist, add: PendingAdd, tracks: List<Track>) = launch { addTo(playlist, add, tracks) }
 
-    /** Spotify 는 같은 곡을 하나만 뺄 수 없다. 여러 번 들어 있으면 먼저 묻는다. */
-    fun confirmRemoval(track: Track, copies: Int, remove: () -> Unit) {
-        if (copies > 1) removal = PendingRemoval(track, copies, remove) else remove()
-    }
-
-    private fun removeAll(playlist: Playlist, source: Detail.Collection, track: Track) {
-        launch {
-            orNotify { graph.api.removeFromPlaylist(playlist.id, track.uri) } ?: return@launch
-            changeCount(playlist.id, -source.tracks.items.count { it.uri == track.uri })
-            source.tracks.edit { list -> list.filterNot { it.uri == track.uri } }
-            playback.announce(Message(R.string.playlist_removed, playlist.name))
+    private suspend fun addTo(playlist: Playlist, add: PendingAdd, tracks: List<Track>) {
+        if (tracks.isNotEmpty()) {
+            orNotify { graph.api.addToPlaylist(playlist.id, tracks.map { it.uri }) } ?: return
+            changeCount(playlist.id, tracks.size)
+            libraryIndex.added(playlist.id, tracks)
         }
+        selection = null
+        val from = add.from
+        if (from == null) {
+            playback.announce(Message(R.string.playlist_added, playlist.name))
+        } else if (removeAll(from, add.tracks)) {
+            playback.announce(Message(R.string.playlist_moved, playlist.name))
+        }
+    }
+
+    fun removeFromPlaylist(source: Detail.Collection, tracks: List<Track>) = withEditPermission {
+        launch {
+            val copies = copiesIn(source, tracks) ?: return@launch
+            confirmRemoval(tracks, copies) {
+                launch {
+                    if (!removeAll(source, tracks)) return@launch
+                    selection = null
+                    playback.announce(Message(R.string.playlist_removed, source.playlist?.name.orEmpty()))
+                }
+            }
+        }
+    }
+
+    /** Spotify 는 같은 곡을 하나만 뺄 수 없다. 여러 자리가 빠지면 먼저 묻는다. */
+    fun confirmRemoval(tracks: List<Track>, copies: Int, remove: () -> Unit) {
+        if (copies > 1) removal = PendingRemoval(tracks, copies, remove) else remove()
+    }
+
+    private suspend fun removeAll(source: Detail.Collection, tracks: List<Track>): Boolean {
+        val playlist = source.playlist ?: return false
+        val uris = tracks.map { it.uri }.toSet()
+        val copies = copiesIn(source, tracks) ?: return false
+        orNotify { graph.api.removeFromPlaylist(playlist.id, uris.toList()) } ?: return false
+        changeCount(playlist.id, -copies)
+        source.tracks.edit { list -> list.filterNot { it.uri in uris } }
+        libraryIndex.removed(playlist.id, uris)
+        return true
     }
 
     private fun changeCount(playlistId: String, change: Int) = playlists.edit { list ->
@@ -330,10 +405,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun loadLibraryIndex() {
         if (!auth.isLoggedIn.value) return
         orNotify(::loadUserId) ?: return
-        val likedSongs = TrackSource("liked") { offset ->
+        val likedSongs = TrackSource(LIKED) { offset ->
             graph.api.likedTracks(offset).let { page -> Page(page.items.map { it?.track }, page.next, page.total) }
         }
-        graph.libraryIndex.load(listOf(likedSongs) + editablePlaylists.map { TrackSource(it.id) { offset -> playlistPage(it.id, offset) } })
+        libraryIndex.load(editablePlaylists.map(::sourceOf) + likedSongs)
+    }
+
+    /** 곡이 어느 플레이리스트에 담겼는지 보여 줄 때 부른다. 이미 읽은 곳은 다시 읽지 않는다. */
+    fun refreshLibraryIndex() {
+        if (indexing?.isActive == true) return
+        indexing = viewModelScope.launch {
+            isIndexing = true
+            try {
+                while (playlists.hasMore && playlists.error == null) {
+                    playlists.loadMore()
+                    snapshotFlow { playlists.isLoading }.first { !it }
+                }
+                loadLibraryIndex()
+            } finally {
+                isIndexing = false
+            }
+        }
     }
 
     private suspend fun playlistPage(id: String, offset: Int): Page<Track> =
@@ -424,6 +516,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val TRACK_URI = "spotify:track:"
+        const val LIKED = "liked"
         const val SEARCH_DELAY_MS = 500L
         const val MAX_MATCHES = 8
         const val MAX_SEARCH_RESULTS = 200
