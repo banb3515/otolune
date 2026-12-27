@@ -1,7 +1,9 @@
 package app.otolune.widget
 
+import android.annotation.SuppressLint
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.os.Bundle
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -18,6 +20,7 @@ import app.otolune.App
 import app.otolune.playback.PlaybackRepository
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 위젯 하나가 놓인 크기에 맞춰 배치와 표지·버튼 크기가 저절로 바뀐다. */
@@ -67,9 +70,24 @@ class PlayerWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PlayerWidget()
 
     /** 시스템이 30분마다 부른다. 휴대폰 세션이 알려 주지 못하는 다른 기기의 재생 상태를 이때 맞춘다. */
+    @SuppressLint("MissingSuperCall")
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        redraw(context)
         App.graph(context).playback.refreshInBackground()
+    }
+
+    @SuppressLint("MissingSuperCall")
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) =
+        redraw(context)
+
+    /** 상위 클래스는 WorkManager 로 그리므로 부르지 않는다. 이유는 WidgetUpdater.render 에 있다. */
+    private fun redraw(context: Context) {
+        val graph = App.graph(context)
+        val pending = goAsync()
+        graph.scope.launch {
+            graph.widgetUpdater.redraw()
+            pending?.finish()
+        }
     }
 }
 

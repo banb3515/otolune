@@ -287,6 +287,8 @@ private fun Progress(state: WidgetState) {
     val position = state.positionAt(now)
     val elapsed = RemoteViews(LocalContext.current.packageName, R.layout.widget_elapsed)
     elapsed.setChronometer(R.id.widget_elapsed, now - position, null, state.isPlaying)
+    // 멈춰 있어도 홈 화면이 위젯을 다시 붙이면 그때 시각으로 계산하므로 글자를 직접 넣는다.
+    if (!state.isPlaying) elapsed.setTextViewText(R.id.widget_elapsed, DateUtils.formatElapsedTime(position / 1000))
     Row(modifier = GlanceModifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
         AndroidRemoteViews(elapsed, GlanceModifier.width(38.dp))
         LinearProgressIndicator(

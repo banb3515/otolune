@@ -1,5 +1,7 @@
 package app.otolune.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,26 +11,28 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.graphics.scale
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.updateAll
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
+import androidx.glance.appwidget.compose
 import app.otolune.Settings
 import app.otolune.playback.NowPlaying
 import app.otolune.playback.PlaybackRepository
-import app.otolune.screenIsOn
 import app.otolune.playback.looksSame
 import app.otolune.reading.PronunciationStore
+import app.otolune.screenIsOn
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.spotify.SpotifyJson
 import app.otolune.ui.Night
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -42,10 +46,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 
 @Serializable
 data class UpNext(
@@ -119,6 +125,12 @@ class WidgetUpdater(
             get() = (if (track.isPlaying) track.measuredAt - track.positionMs else track.positionMs) / JUMP_MS
     }
 
+    private val widgets = AppWidgetManager.getInstance(context)
+    private val widget = PlayerWidget()
+    private val renderLock = Mutex()
+
+    /** 저장해 둔 표지까지 읽었으면 끝난다. */
+    private val restored = CompletableDeferred<Unit>()
     private val artFile = File(context.filesDir, "widget_art.png")
     private val power = context.getSystemService(PowerManager::class.java)
     private var state = restore()
@@ -141,7 +153,7 @@ class WidgetUpdater(
     fun start() {
         scope.launch { publishPreview() }
         scope.launch {
-            screenIsOn(context).collectLatest { isOn -> if (isOn) playback.pollForWidget(::hasWidgets) }
+            screenIsOn(context).collectLatest { isOn -> if (isOn) playback.pollForWidget { hasWidgets() } }
         }
         scope.launch {
             playback.state.map { it != null && it.isPlaying && it.durationMs > 0 }.distinctUntilChanged().collectLatest { isRunning ->
@@ -155,6 +167,8 @@ class WidgetUpdater(
             art = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(artFile.path) }
             haze = withContext(Dispatchers.Default) { art?.let(::hazeOf) }
             _frame.value = WidgetFrame(state, art, haze)
+            render()
+            restored.complete(Unit)
             launch { if (loadThumbnails()) publish() }
             combine(playback.state, playback.liked, pronunciation.revision) { track, liked, revision ->
                 track?.let { Change(it, liked[it.uri]) } to revision
@@ -279,7 +293,7 @@ class WidgetUpdater(
     private suspend fun publish(transition: Transition? = null) {
         settings.put(mapOf(STATE to SpotifyJson.encodeToString(state)))
         _frame.value = WidgetFrame(state, art, haze, thumbnails, transition)
-        PlayerWidget().updateAll(context)
+        render()
     }
 
     private suspend fun publishTransition() {
@@ -293,6 +307,7 @@ class WidgetUpdater(
             delay(TRANSITION_MS)
         } finally {
             _frame.value = _frame.value.copy(transition = null)
+            render()
         }
     }
 
@@ -301,13 +316,47 @@ class WidgetUpdater(
         val now = SystemClock.elapsedRealtime()
         val shown = _frame.value
         _frame.value = shown.copy(state = shown.state.copy(positionMs = shown.state.positionAt(now), measuredAt = now))
-        PlayerWidget().updateAll(context)
+        render()
     }
 
     private suspend fun hasProgressBar(): Boolean {
         val manager = GlanceAppWidgetManager(context)
-        return manager.getGlanceIds(PlayerWidget::class.java).any { id -> manager.getAppWidgetSizes(id).any(::showsProgress) }
+        return try {
+            widgetIds().any { id -> manager.getAppWidgetSizes(manager.getGlanceIdBy(id)).any(::showsProgress) }
+        } catch (e: IllegalArgumentException) {
+            Log.i(TAG, "그사이 위젯이 지워졌습니다: ${e.message}")
+            false
+        }
     }
+
+    /** 위젯을 새로 놓았거나 크기를 바꿨을 때. */
+    suspend fun redraw() {
+        restored.await()
+        render()
+    }
+
+    /**
+     * 지금 장면으로 위젯을 그린다.
+     *
+     * Glance 의 update 는 그리는 일을 WorkManager 에 맡긴다. 삼성 휴대폰은 앱을 열 때마다 그 작업을 끊고,
+     * 끊길 때마다 재시도가 30초, 1분, … 8분으로 밀려 위젯이 멈춘다. 그래서 여기서 바로 그려 넘긴다.
+     */
+    private suspend fun render() = withContext(NonCancellable) {
+        renderLock.withLock { widgetIds().forEach { render(it) } }
+    }
+
+    private suspend fun render(id: Int) {
+        try {
+            val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(id)
+            val views = withTimeoutOrNull(RENDER_LIMIT_MS) { widget.compose(context, glanceId, widgets.getAppWidgetOptions(id)) }
+            if (views == null) Log.w(TAG, "위젯을 제때 그리지 못했습니다.") else widgets.updateAppWidget(id, views)
+        } catch (e: Exception) {
+            // 하나를 그리지 못해도(그사이 지워진 위젯 등) 다음 변화 때 다시 그린다.
+            Log.w(TAG, "위젯을 그리지 못했습니다.", e)
+        }
+    }
+
+    private fun widgetIds(): IntArray = widgets.getAppWidgetIds(ComponentName(context, PlayerWidgetReceiver::class.java))
 
     private suspend fun fetchArt(track: NowPlaying): Bitmap? = withContext(Dispatchers.IO) {
         val source = track.art ?: track.artUrl?.let { loadImage(it, ART_PX) }
@@ -343,8 +392,7 @@ class WidgetUpdater(
         null
     }
 
-    private suspend fun hasWidgets(): Boolean =
-        GlanceAppWidgetManager(context).getGlanceIds(PlayerWidget::class.java).isNotEmpty()
+    private fun hasWidgets(): Boolean = widgetIds().isNotEmpty()
 
     private fun restore(): WidgetState = try {
         settings[STATE]?.let { SpotifyJson.decodeFromString<WidgetState>(it).copy(isPlaying = false) }
@@ -365,6 +413,7 @@ class WidgetUpdater(
 
         /** widget_in_*.xml 의 420ms 에 위젯이 전달되는 시간을 더했다. */
         const val TRANSITION_MS = 800L
+        const val RENDER_LIMIT_MS = 5_000L
         const val TICK_MS = 5_000L
 
         /** 이만큼 어긋나면 재생 위치를 옮긴 것으로 본다. */
