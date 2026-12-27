@@ -6,7 +6,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,35 +46,40 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.otolune.R
 import app.otolune.spotify.Playlist
 import app.otolune.spotify.Track
-
-const val LIKED_TITLE = "좋아요 표시한 곡"
+import app.otolune.text
 
 /** 표지가 거의 다 올라갔을 때 위쪽 막대를 보인다. */
 private val BAR_START = 220.dp
+private val WIDE_BAR_START = 150.dp
+private val WIDE_COVER = 144.dp
 
 /** 끝에서 이만큼 남으면 다음 쪽을 미리 불러온다. */
 private const val PREFETCH_ROWS = 10
 private const val SKELETON_ROWS = 8
 private val LIKED_TINT = Color(0xFF2B3357)
 
-fun countText(count: Int?): String? = count?.let { "${it}곡" }
+@Composable
+fun countText(count: Int?): String? = count?.let { pluralStringResource(R.plurals.songs, it, it) }
 
 private val SEARCH_SHAPE = RoundedCornerShape(16.dp)
 
 @Composable
 fun SearchScreen(model: AppViewModel) = Column(Modifier.fillMaxSize()) {
-    ScreenTitle("검색")
+    ScreenTitle(stringResource(R.string.search))
     TextField(
         value = model.query,
         onValueChange = model::search,
-        placeholder = { Text("곡, 아티스트, 앨범") },
+        placeholder = { Text(stringResource(R.string.search_hint)) },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
         singleLine = true,
         shape = SEARCH_SHAPE,
@@ -84,7 +91,7 @@ fun SearchScreen(model: AppViewModel) = Column(Modifier.fillMaxSize()) {
         ),
         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp).frost(SEARCH_SHAPE),
     )
-    model.searchResults?.let { TrackListView(model, it, emptyText = "‘${model.query}’에 대한 검색 결과가 없습니다") }
+    model.searchResults?.let { TrackListView(model, it, emptyText = stringResource(R.string.search_empty, model.query)) }
 }
 
 /** playlist 가 null 이면 좋아요 표시한 곡이다. */
@@ -93,17 +100,17 @@ fun CollectionScreen(model: AppViewModel, playlist: Playlist?, tracks: PagedList
     val tint = if (playlist == null) LIKED_TINT else rememberCoverTint(playlist.cover)
     val background = Brush.verticalGradient(0f to tint, 0.55f to tint.copy(alpha = 0f))
     val listState = rememberLazyListState()
-    val barStart = with(LocalDensity.current) { BAR_START.toPx() }
+    val barStart = with(LocalDensity.current) { (if (LocalIsWide.current) WIDE_BAR_START else BAR_START).toPx() }
     val hasBar by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > barStart }
     }
     Box(Modifier.fillMaxSize().background(background)) {
         Box(Modifier.statusBarsPadding()) {
-            TrackListView(model, tracks, "추가된 곡이 없습니다", playlist?.uri, listState) {
+            TrackListView(model, tracks, stringResource(R.string.collection_empty), playlist?.uri, listState) {
                 CollectionHeader(model, playlist, tracks)
             }
         }
-        CollectionBar(playlist?.name ?: LIKED_TITLE, tint, hasBar, model::goBack)
+        CollectionBar(playlist?.name ?: stringResource(R.string.liked_songs), tint, hasBar, model::goBack)
     }
 }
 
@@ -115,7 +122,7 @@ private fun CollectionBar(title: String, tint: Color, isShown: Boolean, onBack: 
         Modifier.fillMaxWidth().drawBehind { drawRect(tint, alpha = shown) }.statusBarsPadding().padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ActionIcon(R.drawable.ic_back, "뒤로", onClick = onBack)
+        ActionIcon(R.drawable.ic_back, stringResource(R.string.back), onClick = onBack)
         Text(
             titleWithReading(title),
             Modifier.padding(start = 4.dp, end = 16.dp).graphicsLayer { alpha = shown },
@@ -127,16 +134,39 @@ private fun CollectionBar(title: String, tint: Color, isShown: Boolean, onBack: 
 }
 
 @Composable
-private fun CollectionHeader(model: AppViewModel, playlist: Playlist?, tracks: PagedList<Track>) = Column(
-    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 16.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-) {
-    if (playlist == null) LikedCover(208.dp, corner = 12.dp) else Cover(playlist.cover, 208.dp, corner = 12.dp)
+private fun CollectionHeader(model: AppViewModel, playlist: Playlist?, tracks: PagedList<Track>) {
+    if (LocalIsWide.current) {
+        // 높이가 낮은 화면이라 표지를 옆에 두고 곡을 더 보여 준다. 위에는 뒤로 가기 버튼이 있다.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CollectionCover(playlist, WIDE_COVER)
+            Column(Modifier.weight(1f)) { CollectionInfo(model, playlist, tracks, TextAlign.Start) }
+        }
+    } else {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CollectionCover(playlist, 208.dp)
+            Spacer(Modifier.height(18.dp))
+            CollectionInfo(model, playlist, tracks, TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun CollectionCover(playlist: Playlist?, size: Dp) =
+    if (playlist == null) LikedCover(size, corner = 12.dp) else Cover(playlist.cover, size, corner = 12.dp)
+
+@Composable
+private fun CollectionInfo(model: AppViewModel, playlist: Playlist?, tracks: PagedList<Track>, align: TextAlign) {
     Text(
-        titleWithReading(playlist?.name ?: LIKED_TITLE),
-        Modifier.padding(top = 18.dp),
+        titleWithReading(playlist?.name ?: stringResource(R.string.liked_songs)),
         style = MaterialTheme.typography.headlineSmall,
-        textAlign = TextAlign.Center,
+        textAlign = align,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
     )
@@ -144,10 +174,10 @@ private fun CollectionHeader(model: AppViewModel, playlist: Playlist?, tracks: P
     SecondaryText(listOfNotNull(playlist?.owner?.displayName, count).joinToString(" · "), Modifier.padding(top = 4.dp))
     Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val isReady = tracks.items.isNotEmpty()
-        HeaderButton(R.drawable.ic_play, "재생", isReady, Modifier.weight(1f)) {
+        HeaderButton(R.drawable.ic_play, stringResource(R.string.play), isReady, Modifier.weight(1f)) {
             model.playCollection(tracks.items, playlist?.uri, shuffle = false)
         }
-        HeaderButton(R.drawable.ic_shuffle, "셔플", isReady, Modifier.weight(1f)) {
+        HeaderButton(R.drawable.ic_shuffle, stringResource(R.string.shuffle), isReady, Modifier.weight(1f)) {
             model.playCollection(tracks.items, playlist?.uri, shuffle = true)
         }
     }
@@ -165,10 +195,11 @@ private fun HeaderButton(icon: Int, label: String, enabled: Boolean, modifier: M
             containerColor = Color.White.copy(alpha = 0.14f),
             contentColor = MaterialTheme.colorScheme.primary,
         ),
+        contentPadding = PaddingValues(horizontal = 10.dp),
         modifier = modifier.pressScale(source, 0.95f).height(50.dp),
     ) {
         Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp))
-        Text(label, Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
+        Text(label, Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -237,8 +268,8 @@ fun ListFooter(list: PagedList<*>, emptyText: String) {
             CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
         }
         error != null -> Column(Modifier.padding(20.dp)) {
-            Text(error)
-            TextButton(onClick = list::loadMore) { Text("다시 시도") }
+            Text(error.text())
+            TextButton(onClick = list::loadMore) { Text(stringResource(R.string.retry)) }
         }
         list.items.isEmpty() -> Text(emptyText, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

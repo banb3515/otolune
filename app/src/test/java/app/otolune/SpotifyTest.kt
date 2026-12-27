@@ -161,8 +161,8 @@ class SpotifyTest {
     @Test
     fun `로그인을 취소하면 요청을 보내지 않고 알린다`() {
         auth.beginLogin()
-        val error = assertThrows(IOException::class.java) { runBlocking { auth.finishLogin(null, null, null) } }
-        assertEquals("Spotify 연결을 취소했습니다.", error.message)
+        val error = assertThrows(UserException::class.java) { runBlocking { auth.finishLogin(null, null, null) } }
+        assertEquals(Message(R.string.error_login_canceled), error.userMessage)
         assertEquals(0, server.requestCount)
     }
 
@@ -217,5 +217,15 @@ class SpotifyTest {
         assertEquals(3000, track.positionAt(2000))
         assertEquals(5000, track.positionAt(60_000))
         assertEquals(1000, track.copy(isPlaying = false).positionAt(2000))
+    }
+
+    @Test
+    fun `위젯은 곡이 끝날 때쯤 바로 묻고 재생 중이 아니면 드물게 묻는다`() {
+        val playing = NowPlaying(Source.WEB, "곡", "가수", durationMs = 180_000, positionMs = 60_000, measuredAt = 0, isPlaying = true)
+        assertEquals(20_000L, NowPlaying.widgetPollDelay(playing, 0))
+        assertEquals(11_500L, NowPlaying.widgetPollDelay(playing, 110_000))
+        assertEquals(20_000L, NowPlaying.widgetPollDelay(playing, 500_000))
+        assertEquals(60_000L, NowPlaying.widgetPollDelay(playing.copy(isPlaying = false), 0))
+        assertEquals(60_000L, NowPlaying.widgetPollDelay(null, 0))
     }
 }

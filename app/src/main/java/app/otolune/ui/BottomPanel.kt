@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,7 +68,7 @@ fun BottomPanel(
 }
 
 @Composable
-private fun TabItem(tab: Tab, isSelected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+fun TabItem(tab: Tab, isSelected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val idle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
     val color by animateColorAsState(if (isSelected) MaterialTheme.colorScheme.onSurface else idle, label = "tab")
@@ -82,7 +83,7 @@ private fun TabItem(tab: Tab, isSelected: Boolean, modifier: Modifier, onClick: 
             Icon(painterResource(if (isOn) tab.selectedIcon else tab.icon), null, Modifier.size(23.dp), tint = color)
         }
         Text(
-            tab.label,
+            stringResource(tab.label),
             color = color,
             fontSize = 11.sp,
             lineHeight = 13.sp,

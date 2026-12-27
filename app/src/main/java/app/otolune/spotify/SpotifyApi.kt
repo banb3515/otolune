@@ -1,6 +1,10 @@
 package app.otolune.spotify
 
+import app.otolune.Message
+import app.otolune.R
+import app.otolune.UserException
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +22,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-class SpotifyException(val status: Int, val reason: String?, message: String) : IOException(message)
+class SpotifyException(val status: Int, val reason: String?, message: Message) : UserException(message)
 
 class SpotifyApi(
     private val auth: SpotifyAuth,
@@ -126,7 +130,7 @@ class SpotifyApi(
         return try {
             SpotifyJson.decodeFromString<T>(body)
         } catch (e: SerializationException) {
-            throw IOException("Spotify 응답을 읽지 못했습니다: $path", e)
+            throw UserException(Message(R.string.error_response), e)
         }
     }
 
@@ -146,7 +150,7 @@ class SpotifyApi(
         fun execute(token: String) = http.newCall(
             Request.Builder().url(url).method(method, payload)
                 .header("Authorization", "Bearer $token")
-                .header("Accept-Language", "ko")
+                .header("Accept-Language", Locale.getDefault().language)
                 .build(),
         ).execute()
 
@@ -173,16 +177,16 @@ class SpotifyApi(
 
     private fun tooManyRequests(waitMs: Long): SpotifyException {
         val seconds = (waitMs + 999) / 1000
-        val wait = if (seconds >= 120) "${seconds / 60}분" else "${seconds}초"
-        return SpotifyException(HTTP_TOO_MANY, "RATE_LIMITED", "Spotify 요청 한도를 초과했습니다. $wait 후에 다시 시도해 주세요.")
+        val wait = if (seconds >= 120) Message(R.string.duration_minutes, seconds / 60) else Message(R.string.duration_seconds, seconds)
+        return SpotifyException(HTTP_TOO_MANY, "RATE_LIMITED", Message(R.string.error_rate_limit, wait))
     }
 
-    private fun describe(status: Int, error: ErrorBody?): String = when {
-        error?.reason == "PREMIUM_REQUIRED" -> "Spotify Premium이 필요한 기능입니다."
-        error?.reason == NO_ACTIVE_DEVICE -> "재생할 기기가 없습니다. Spotify 앱을 실행해 주세요."
-        status == HTTP_FORBIDDEN -> "Spotify에서 요청을 거부했습니다. ${error?.message.orEmpty()}".trim()
-        status == HTTP_NOT_FOUND -> "Spotify에서 찾을 수 없습니다."
-        else -> "Spotify 오류 ($status) ${error?.message.orEmpty()}".trim()
+    private fun describe(status: Int, error: ErrorBody?): Message = when {
+        error?.reason == "PREMIUM_REQUIRED" -> Message(R.string.error_premium)
+        error?.reason == NO_ACTIVE_DEVICE -> Message(R.string.error_no_device)
+        status == HTTP_FORBIDDEN -> Message(R.string.error_forbidden, error?.message.orEmpty())
+        status == HTTP_NOT_FOUND -> Message(R.string.error_not_found)
+        else -> Message(R.string.error_spotify, status, error?.message.orEmpty())
     }
 
     companion object {

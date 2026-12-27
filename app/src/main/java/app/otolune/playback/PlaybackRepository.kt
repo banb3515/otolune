@@ -3,11 +3,15 @@ package app.otolune.playback
 import android.media.session.MediaController
 import android.os.SystemClock
 import android.util.Log
+import app.otolune.Message
+import app.otolune.R
+import app.otolune.UserException
 import app.otolune.spotify.Device
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.spotify.SpotifyException
 import app.otolune.spotify.Track
+import app.otolune.userMessage
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
@@ -30,7 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** 화면에 띄울 안내. needsSpotify 면 Spotify 앱을 여는 버튼을 함께 보여 준다. */
-data class Notice(val text: String, val needsSpotify: Boolean = false)
+data class Notice(val message: Message, val needsSpotify: Boolean = false)
 
 /** 휴대폰 세션과 Web API 를 합쳐 하나의 재생 상태로 만들고, 조작을 알맞은 쪽으로 보낸다. */
 class PlaybackRepository(
@@ -39,6 +43,7 @@ class PlaybackRepository(
     private val api: SpotifyApi,
     private val auth: SpotifyAuth,
 ) {
+    private var isAppVisible = false
     private val refreshLock = Mutex()
     private val likeLock = Mutex()
     private val web = MutableStateFlow<NowPlaying?>(null)
@@ -78,9 +83,25 @@ class PlaybackRepository(
 
     /** 앱 화면이 보이는 동안만 부른다. 휴대폰 세션이 살아 있으면 곡 변화는 그쪽이 알려 주므로 드물게 묻는다. */
     suspend fun pollWhileVisible() {
+        isAppVisible = true
+        try {
+            while (true) {
+                quietly { refresh() }
+                delay(if (phone.state.value?.isPlaying == true) SLOW_POLL_MS else FAST_POLL_MS)
+            }
+        } finally {
+            isAppVisible = false
+        }
+    }
+
+    /**
+     * 앱을 닫아도 위젯이 PC 같은 다른 기기의 재생 상태를 따라가게 한다. 화면이 켜져 있는 동안만 부른다.
+     * 휴대폰에서 재생 중이면 세션이 바로 알려 주고, 앱 화면이 보이면 그쪽이 묻고 있으므로 쉰다.
+     */
+    suspend fun pollForWidget(hasWidgets: suspend () -> Boolean) {
         while (true) {
-            quietly { refresh() }
-            delay(if (phone.state.value?.isPlaying == true) SLOW_POLL_MS else FAST_POLL_MS)
+            if (!isAppVisible && phone.state.value?.isPlaying != true && hasWidgets()) quietly { refresh() }
+            delay(NowPlaying.widgetPollDelay(web.value, SystemClock.elapsedRealtime()))
         }
     }
 
@@ -206,7 +227,7 @@ class PlaybackRepository(
     /** contextUri 가 있으면 그 플레이리스트 안에서, 없으면 넘긴 곡 목록을 차례로 재생한다. */
     suspend fun play(tracks: List<Track>, index: Int, contextUri: String?, shuffle: Boolean? = null) = reporting {
         val playable = tracks.drop(index).filterNot { it.isLocal }.map { it.uri }
-        if (playable.isEmpty()) throw IOException("이 곡은 재생할 수 없습니다.")
+        if (playable.isEmpty()) throw UserException(Message(R.string.error_track))
         onSomeDevice { device ->
             if (contextUri != null) {
                 api.playInContext(contextUri, playable.first(), device)
@@ -243,7 +264,7 @@ class PlaybackRepository(
     suspend fun devices(): List<Device> = api.devices()
 
     suspend fun transferTo(device: Device) = reporting {
-        api.transfer(device.id ?: throw IOException("이 기기에서는 재생할 수 없습니다."))
+        api.transfer(device.id ?: throw UserException(Message(R.string.error_device)))
         delay(SETTLE_MS)
         refresh()
     }
@@ -253,7 +274,7 @@ class PlaybackRepository(
     fun notify(error: IOException) {
         Log.w(TAG, "Spotify 요청 실패", error)
         val needsSpotify = (error as? SpotifyException)?.reason == SpotifyApi.NO_ACTIVE_DEVICE
-        _notices.tryEmit(Notice(error.message ?: "네트워크 연결을 확인해 주세요.", needsSpotify))
+        _notices.tryEmit(Notice(error.userMessage(), needsSpotify))
     }
 
     /** 재생 중인 기기가 없어 거절되면, 켜져 있는 기기를 골라 한 번 더 시도한다. */
@@ -264,7 +285,7 @@ class PlaybackRepository(
             if (e.status != SpotifyApi.HTTP_NOT_FOUND) throw e
             val usable = api.devices().filter { it.id != null && !it.isRestricted }
             val target = usable.firstOrNull { it.type == "Smartphone" } ?: usable.firstOrNull()
-                ?: throw SpotifyException(e.status, SpotifyApi.NO_ACTIVE_DEVICE, "재생할 기기가 없습니다. Spotify 앱을 실행해 주세요.")
+                ?: throw SpotifyException(e.status, SpotifyApi.NO_ACTIVE_DEVICE, Message(R.string.error_no_device))
             command(target.id)
         }
     }

@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -161,12 +162,12 @@ fun ActionIcon(
 }
 
 @Composable
-fun SecondaryText(text: String, modifier: Modifier = Modifier, onTextLayout: (TextLayoutResult) -> Unit = {}) = Text(
+fun SecondaryText(text: String, modifier: Modifier = Modifier, maxLines: Int = 1, onTextLayout: (TextLayoutResult) -> Unit = {}) = Text(
     text,
     modifier,
     style = MaterialTheme.typography.bodyMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
-    maxLines = 1,
+    maxLines = maxLines,
     overflow = TextOverflow.Ellipsis,
     onTextLayout = onTextLayout,
 )
@@ -188,7 +189,7 @@ fun TrackRow(
             pressedScale = 0.98f,
             enabled = !track.isLocal,
             onLongClick = onLongClick,
-            onLongClickLabel = "발음 수정",
+            onLongClickLabel = stringResource(R.string.edit_reading),
             onClick = onClick,
         )
         .padding(start = 20.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
@@ -216,7 +217,7 @@ fun TrackRow(
             onTextLayout = { titleEnd = it.textEnd },
         )
         SecondaryText(
-            if (track.isLocal) "로컬 파일은 재생할 수 없습니다" else track.artistNames,
+            if (track.isLocal) stringResource(R.string.local_file) else track.artistNames,
             onTextLayout = { artistEnd = it.textEnd },
         )
     }
@@ -247,22 +248,28 @@ fun EditReadingDialog(title: String, onDismiss: () -> Unit) {
         modifier = Modifier.glass(LocalScreen.current, AlertDialogDefaults.shape, GlassTone.PANEL),
         containerColor = Color.Transparent,
         onDismissRequest = onDismiss,
-        title = { Text("발음 수정") },
+        title = { Text(stringResource(R.string.edit_reading)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(title)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("한글 발음") },
-                    supportingText = { Text("비워 두고 저장하면 자동 발음으로 되돌립니다") },
+                    label = { Text(stringResource(R.string.reading_label)) },
+                    supportingText = { Text(stringResource(R.string.reading_hint)) },
                     singleLine = true,
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { store.edit(title, text); onDismiss() }) { Text("저장") }
+            TextButton(onClick = { store.edit(title, text); onDismiss() }) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** 넓은 화면에서는 왼쪽 막대에 설정이 있다. */
+@Composable
+fun SettingsAction(model: AppViewModel) {
+    if (!LocalIsWide.current) ActionIcon(R.drawable.ic_settings, stringResource(R.string.settings), onClick = model::openSettings)
 }

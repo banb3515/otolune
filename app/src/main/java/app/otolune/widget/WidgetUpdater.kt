@@ -17,6 +17,7 @@ import coil3.toBitmap
 import app.otolune.Settings
 import app.otolune.playback.NowPlaying
 import app.otolune.playback.PlaybackRepository
+import app.otolune.screenIsOn
 import app.otolune.playback.looksSame
 import app.otolune.reading.PronunciationStore
 import app.otolune.spotify.SpotifyApi
@@ -25,6 +26,7 @@ import app.otolune.spotify.SpotifyJson
 import app.otolune.ui.Night
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -93,6 +95,7 @@ data class WidgetFrame(
     /** 다음 곡 표지. 주소로 찾는다. */
     val thumbnails: Map<String, Bitmap> = emptyMap(),
     val transition: Transition? = null,
+    val language: String = Locale.getDefault().language,
 )
 
 /** 재생 상태가 바뀔 때마다 위젯에 쓸 내용을 만들어 저장하고 위젯을 다시 그린다. */
@@ -137,6 +140,9 @@ class WidgetUpdater(
 
     fun start() {
         scope.launch { publishPreview() }
+        scope.launch {
+            screenIsOn(context).collectLatest { isOn -> if (isOn) playback.pollForWidget(::hasWidgets) }
+        }
         scope.launch {
             playback.state.map { it != null && it.isPlaying && it.durationMs > 0 }.distinctUntilChanged().collectLatest { isRunning ->
                 while (isRunning) {
@@ -210,6 +216,13 @@ class WidgetUpdater(
         return isChanged
     }
 
+    fun onLanguageChanged() {
+        scope.launch {
+            publish()
+            publishPreview()
+        }
+    }
+
     /** 새로 고침 단추를 눌렀을 때. */
     suspend fun reloadQueue() {
         if (auth.isLoggedIn.value) showQueue()
@@ -257,9 +270,10 @@ class WidgetUpdater(
     private suspend fun publishPreview() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val installedAt = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
-        if (settings[PREVIEW] == installedAt) return
+        val key = "$installedAt ${Locale.getDefault().language}"
+        if (settings[PREVIEW] == key) return
         val result = GlanceAppWidgetManager(context).setWidgetPreviews(PlayerWidgetReceiver::class)
-        if (result == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS) settings.put(mapOf(PREVIEW to installedAt))
+        if (result == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS) settings.put(mapOf(PREVIEW to key))
     }
 
     private suspend fun publish(transition: Transition? = null) {

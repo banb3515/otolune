@@ -1,11 +1,18 @@
 package app.otolune.ui
 
+import android.app.LocaleManager
 import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.LocaleList
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -33,19 +43,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.otolune.R
 import app.otolune.playback.SpotifySessionListener
+import app.otolune.reading.ReadingScript
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.widget.PlayerWidgetReceiver
+import java.security.MessageDigest
 import kotlinx.coroutines.launch
 
 private const val DASHBOARD_URL = "https://developer.spotify.com/dashboard"
@@ -59,15 +75,16 @@ fun SettingsScreen(model: AppViewModel, isFirstRun: Boolean, onLogin: () -> Unit
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!isFirstRun) ActionIcon(R.drawable.ic_back, "뒤로", onClick = model::goBack)
+            if (!isFirstRun) ActionIcon(R.drawable.ic_back, stringResource(R.string.back), onClick = model::goBack)
             Text(
-                if (isFirstRun) "Otolune 시작하기" else "설정",
+                if (isFirstRun) stringResource(R.string.welcome) else stringResource(R.string.settings),
                 Modifier.padding(start = if (isFirstRun) 20.dp else 4.dp),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
             )
         }
         AccountSection(model, onLogin, onOpenWeb)
+        LanguageSection()
         ReadingSection(model)
         NotificationSection(model)
         SessionSection(model)
@@ -89,31 +106,30 @@ private fun Section(title: String, description: String, content: @Composable () 
 private fun AccountSection(model: AppViewModel, onLogin: () -> Unit, onOpenWeb: (String) -> Unit) {
     val isLoggedIn by model.auth.isLoggedIn.collectAsState()
     if (isLoggedIn) {
-        Section("Spotify 계정", "연결되었습니다.") {
-            OutlinedButton(onClick = model.auth::logout) { Text("로그아웃") }
+        Section(stringResource(R.string.account), stringResource(R.string.account_connected)) {
+            OutlinedButton(onClick = model.auth::logout) { Text(stringResource(R.string.logout)) }
         }
         return
     }
     if (model.auth.hasBuiltInClientId) {
-        Section("Spotify 계정", "Spotify 계정을 연결하면 플레이리스트와 좋아요 표시한 곡을 불러옵니다.") {
-            Button(onClick = onLogin) { Text("Spotify 연결하기") }
+        Section(stringResource(R.string.account), stringResource(R.string.account_description)) {
+            Button(onClick = onLogin) { Text(stringResource(R.string.connect)) }
         }
         return
     }
     var clientId by remember { mutableStateOf(model.auth.clientId) }
     val isValid = SpotifyAuth.isValidClientId(clientId)
     Section(
-        "Spotify 계정",
-        "플레이리스트와 좋아요 표시한 곡을 불러오려면 Spotify 개발자 앱의 Client ID가 필요합니다. " +
-            "대시보드에서 앱을 만들 때 Web API를 선택하고, 아래 Redirect URI를 그대로 입력해 주세요.",
+        stringResource(R.string.account),
+        stringResource(R.string.client_id_description),
     ) {
-        OutlinedButton(onClick = { onOpenWeb(DASHBOARD_URL) }) { Text("Spotify 대시보드 열기") }
-        RedirectUriRow()
+        OutlinedButton(onClick = { onOpenWeb(DASHBOARD_URL) }) { Text(stringResource(R.string.open_dashboard)) }
+        DashboardValues()
         OutlinedTextField(
             value = clientId,
             onValueChange = { clientId = it.trim() },
             label = { Text("Client ID") },
-            supportingText = { Text("영문과 숫자 32자") },
+            supportingText = { Text(stringResource(R.string.client_id_hint)) },
             isError = clientId.isNotEmpty() && !isValid,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
@@ -125,40 +141,115 @@ private fun AccountSection(model: AppViewModel, onLogin: () -> Unit, onOpenWeb: 
                 model.auth.saveClientId(clientId)
                 onLogin()
             },
-        ) { Text("Spotify 로그인") }
+        ) { Text(stringResource(R.string.login)) }
     }
 }
 
+/** 대시보드에 그대로 옮겨 적을 값. */
 @Composable
-private fun RedirectUriRow() = Row(verticalAlignment = Alignment.CenterVertically) {
+private fun DashboardValues() {
+    val context = LocalContext.current
+    val fingerprint = remember { signingFingerprint(context) }
+    Column {
+        CopyRow("Redirect URI", SpotifyAuth.REDIRECT_URI)
+        CopyRow("Android package name", context.packageName)
+        if (fingerprint != null) CopyRow("SHA-1 fingerprint", fingerprint)
+    }
+}
+
+/** 이 앱을 서명한 키의 SHA-1. Spotify 앱이 로그인을 허용할 때 대조한다. */
+private fun signingFingerprint(context: Context): String? = context.packageManager
+    .getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+    ?.apkContentsSigners?.firstOrNull()
+    ?.let { MessageDigest.getInstance("SHA-1").digest(it.toByteArray()) }
+    ?.joinToString(":") { "%02X".format(it) }
+
+@Composable
+private fun CopyRow(label: String, value: String) = Row(verticalAlignment = Alignment.CenterVertically) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    Text(SpotifyAuth.REDIRECT_URI, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+    Column(Modifier.weight(1f)) {
+        SecondaryText(label)
+        Text(value, color = MaterialTheme.colorScheme.primary)
+    }
     TextButton(
-        onClick = {
-            val clip = ClipData.newPlainText("Redirect URI", SpotifyAuth.REDIRECT_URI)
-            scope.launch { clipboard.setClipEntry(ClipEntry(clip)) }
-        },
-    ) { Text("복사") }
+        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, value))) } },
+    ) { Text(stringResource(R.string.copy)) }
+}
+
+/** 앱 언어를 따로 고르는 기능은 Android 13 부터 있다. 그 아래에서는 휴대폰 언어를 따른다. */
+@Composable
+private fun LanguageSection() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val manager = LocalContext.current.getSystemService(LocaleManager::class.java)
+    val fade = LocalLanguageFade.current
+    val scope = rememberCoroutineScope()
+    Section(stringResource(R.string.language), stringResource(R.string.language_description)) {
+        Choices(
+            // 언어 이름은 어느 언어로 보고 있어도 알아볼 수 있게 그 언어로 적는다.
+            listOf("" to stringResource(R.string.language_system), "ko" to "한국어", "en" to "English"),
+            selected = manager.applicationLocales.takeUnless { it.isEmpty }?.get(0)?.language.orEmpty(),
+            onSelect = { scope.launch { fade.change { manager.applicationLocales = LocaleList.forLanguageTags(it) } } },
+        )
+    }
+}
+
+private val CHOICES_SHAPE = RoundedCornerShape(16.dp)
+private val CHOICE_SHAPE = RoundedCornerShape(12.dp)
+
+/** 몇 가지 중 하나를 고르는 줄. */
+@Composable
+private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) = Row(
+    modifier.fillMaxWidth().frost(CHOICES_SHAPE).padding(4.dp).selectableGroup(),
+) {
+    options.forEach { (value, label) ->
+        val isSelected = value == selected
+        val colors = MaterialTheme.colorScheme
+        val background by animateColorAsState(if (isSelected) colors.primary else Color.Transparent, label = "choice")
+        Text(
+            label,
+            Modifier.weight(1f).clip(CHOICE_SHAPE).background(background)
+                .selectable(isSelected, role = Role.RadioButton) { onSelect(value) }
+                .padding(vertical = 12.dp),
+            color = if (isSelected) colors.onPrimary else colors.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
 private fun ReadingSection(model: AppViewModel) {
     val isEnabled by model.pronunciation.isEnabled.collectAsState()
-    SwitchSection(
-        "한글 발음 표시",
-        "일본어 제목 옆에 한글 발음을 표시합니다. 위젯과 알림창에도 적용됩니다.",
-        isEnabled,
-        model.pronunciation::setEnabled,
-    )
+    val script by model.pronunciation.script.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SwitchSection(
+            stringResource(R.string.reading_title),
+            stringResource(R.string.reading_description),
+            isEnabled,
+            model.pronunciation::setEnabled,
+        )
+        AnimatedVisibility(isEnabled) {
+            Choices(
+                listOf(
+                    ReadingScript.ROMAJI to stringResource(R.string.script_romaji),
+                    ReadingScript.HANGUL to stringResource(R.string.script_hangul),
+                ),
+                selected = script,
+                onSelect = model.pronunciation::setScript,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+    }
 }
 
 @Composable
 private fun NotificationSection(model: AppViewModel) {
     val isEnabled by model.notificationPlayer.isEnabled.collectAsState()
     SwitchSection(
-        "알림창 플레이어",
-        "한글 발음이 포함된 플레이어를 알림창에 표시합니다. Spotify의 플레이어와는 별도로 표시됩니다.",
+        stringResource(R.string.player_channel),
+        stringResource(R.string.notification_description),
         isEnabled,
         model.notificationPlayer::setEnabled,
     )
@@ -187,14 +278,14 @@ private fun SessionSection(model: AppViewModel) {
     var isAllowed by remember { mutableStateOf(model.phoneSession.hasPermission()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { isAllowed = model.phoneSession.hasPermission() }
     Section(
-        "재생 정보 연동",
+        stringResource(R.string.session_title),
         if (isAllowed) {
-            "휴대폰의 Spotify와 연동되어 곡이 바뀌면 앱과 위젯에 바로 반영됩니다."
+            stringResource(R.string.session_allowed)
         } else {
-            "알림 접근을 허용하면 곡이 바뀔 때 앱과 위젯에 바로 반영됩니다. Spotify 재생 정보만 사용하며 알림 내용은 읽지 않습니다."
+            stringResource(R.string.session_description)
         },
     ) {
-        if (!isAllowed) Button(onClick = { openListenerSettings(context) }) { Text("알림 접근 허용하기") }
+        if (!isAllowed) Button(onClick = { openListenerSettings(context) }) { Text(stringResource(R.string.session_allow)) }
     }
 }
 
@@ -209,12 +300,12 @@ private fun openListenerSettings(context: Context) {
 @Composable
 private fun WidgetSection() {
     val context = LocalContext.current
-    Section("홈 화면 위젯", "위젯을 길게 눌러 크기를 조절하면 레이아웃이 자동으로 바뀝니다.") {
+    Section(stringResource(R.string.widget_title), stringResource(R.string.widget_help)) {
         OutlinedButton(
             onClick = {
                 AppWidgetManager.getInstance(context)
                     .requestPinAppWidget(ComponentName(context, PlayerWidgetReceiver::class.java), null, null)
             },
-        ) { Text("홈 화면에 추가") }
+        ) { Text(stringResource(R.string.widget_add)) }
     }
 }

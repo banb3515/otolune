@@ -2,6 +2,7 @@ package app.otolune
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import app.otolune.library.LibraryOptions
 import app.otolune.playback.NotificationPlayer
 import app.otolune.playback.PhoneSession
@@ -9,9 +10,11 @@ import app.otolune.playback.PlaybackRepository
 import app.otolune.playback.SleepTimer
 import app.otolune.reading.JapaneseReader
 import app.otolune.reading.PronunciationStore
+import app.otolune.reading.ReadingScript
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.widget.WidgetUpdater
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +23,7 @@ import okhttp3.OkHttpClient
 class App : Application() {
     lateinit var graph: AppGraph
         private set
+    private var language = Locale.getDefault()
 
     override fun onCreate() {
         super.onCreate()
@@ -28,6 +32,16 @@ class App : Application() {
         graph.widgetUpdater.start()
         graph.notificationPlayer.start()
         graph.sleepTimer.start()
+    }
+
+    /** 앱 언어가 바뀌면 화면은 시스템이 다시 그리지만, 위젯과 알림은 직접 고쳐야 한다. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (Locale.getDefault() == language) return
+        language = Locale.getDefault()
+        graph.pronunciation.refreshScript()
+        graph.notificationPlayer.onLanguageChanged()
+        graph.widgetUpdater.onLanguageChanged()
     }
 
     companion object {
@@ -52,7 +66,9 @@ class AppGraph(private val context: Context) {
     val api = SpotifyApi(auth, http, BuildConfig.SPOTIFY_API_URL)
     val phoneSession = PhoneSession(context)
     val playback = PlaybackRepository(scope, phoneSession, api, auth)
-    val pronunciation = PronunciationStore(JapaneseReader(), settings("reading_edits"), settings("reading"))
+    val pronunciation = PronunciationStore(JapaneseReader(), settings("reading_edits"), settings("reading")) {
+        if (Locale.getDefault().language == Locale.KOREAN.language) ReadingScript.HANGUL else ReadingScript.ROMAJI
+    }
     val sleepTimer = SleepTimer(context, settings("sleep_timer"))
     val library = LibraryOptions(settings("library"))
     val notificationPlayer =

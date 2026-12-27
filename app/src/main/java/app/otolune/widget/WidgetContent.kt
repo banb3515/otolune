@@ -7,6 +7,7 @@ import android.text.Spanned
 import android.text.format.DateUtils
 import android.text.style.ForegroundColorSpan
 import android.widget.RemoteViews
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -72,6 +73,9 @@ private val THREE_ROWS = 300.dp
 private val UP_NEXT_ROW = 46.dp
 
 @Composable
+private fun string(@StringRes id: Int): String = LocalContext.current.getString(id)
+
+@Composable
 fun WidgetContent(frame: WidgetFrame) {
     val state = frame.state
     val size = LocalSize.current
@@ -108,7 +112,7 @@ fun WidgetContent(frame: WidgetFrame) {
 
 @Composable
 private fun Empty() = Text(
-    "Spotify에서 음악을 재생하면 여기에 표시됩니다",
+    string(R.string.widget_empty),
     modifier = GlanceModifier.padding(12.dp),
     style = TextStyle(color = Muted, fontSize = 13.sp),
     maxLines = 3,
@@ -123,7 +127,7 @@ private fun Strip(frame: WidgetFrame, isWide: Boolean) = Row(
     if (isWide) TrackCover(frame, 44.dp)
     Titles(frame, GlanceModifier.defaultWeight().padding(horizontal = 8.dp), titleSize = 14.sp, showArtist = false)
     PlayButton(frame.state, 36.dp)
-    if (isWide) IconButton(R.drawable.ic_next, "다음 곡", actionRunCallback<NextAction>(), 36.dp)
+    if (isWide) IconButton(R.drawable.ic_next, string(R.string.next), actionRunCallback<NextAction>(), 36.dp)
 }
 
 /** 2×1: 제목 아래에 전체 조작. */
@@ -196,13 +200,13 @@ private fun Large(frame: WidgetFrame, size: DpSize) = Column(
     Controls(frame.state, size.width - 32.dp, playSize = 48.dp)
     Spacer(GlanceModifier.height(2.dp))
     Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("다음 곡", GlanceModifier.defaultWeight(), style = TextStyle(color = Muted, fontSize = 12.sp))
-        IconButton(R.drawable.ic_refresh, "새로 고침", actionRunCallback<RefreshAction>(), 28.dp, Muted)
+        Text(string(R.string.up_next), GlanceModifier.defaultWeight(), style = TextStyle(color = Muted, fontSize = 12.sp))
+        IconButton(R.drawable.ic_refresh, string(R.string.refresh), actionRunCallback<RefreshAction>(), 28.dp, Muted)
     }
     val state = frame.state
     if (state.upNext.isEmpty()) {
         // 좋아요를 모른다는 것은 로그인하지 않았다는 뜻이다.
-        val message = if (state.isLiked == null) "앱에서 Spotify를 연결하면 표시됩니다" else "다음 곡이 없습니다"
+        val message = if (state.isLiked == null) string(R.string.widget_login) else string(R.string.up_next_empty)
         Text(message, style = TextStyle(color = Muted, fontSize = 13.sp))
     }
     // 위에서 쓴 높이(여백 32, 표지 84, 시간 18, 조작 48, 간격 10, 제목 줄 28)를 빼고 남는 만큼만 보여 준다.
@@ -330,9 +334,9 @@ private fun Controls(state: WidgetState, width: Dp, playSize: Dp) = Row(
     val iconSize = ((width - playSize) / 4).coerceAtMost(48.dp)
     // 로그인하지 않아 상태를 모르면 자리만 비워 둔다.
     Slot { state.shuffle?.let { ShuffleButton(it, iconSize) } }
-    Slot { IconButton(R.drawable.ic_previous, "이전 곡", actionRunCallback<PreviousAction>(), iconSize) }
+    Slot { IconButton(R.drawable.ic_previous, string(R.string.previous), actionRunCallback<PreviousAction>(), iconSize) }
     PlayButton(state, playSize)
-    Slot { IconButton(R.drawable.ic_next, "다음 곡", actionRunCallback<NextAction>(), iconSize) }
+    Slot { IconButton(R.drawable.ic_next, string(R.string.next), actionRunCallback<NextAction>(), iconSize) }
     Slot { state.repeat?.let { RepeatButton(it, iconSize) } }
 }
 
@@ -343,7 +347,7 @@ private fun RowScope.Slot(content: @Composable () -> Unit) =
 @Composable
 private fun ShuffleButton(isOn: Boolean, size: Dp) = IconButton(
     icon = R.drawable.ic_shuffle,
-    label = if (isOn) "셔플 끄기" else "셔플 켜기",
+    label = if (isOn) string(R.string.shuffle_off) else string(R.string.shuffle_on),
     action = actionRunCallback<ShuffleAction>(),
     size = size,
     tint = if (isOn) Accent else Muted,
@@ -353,9 +357,9 @@ private fun ShuffleButton(isOn: Boolean, size: Dp) = IconButton(
 private fun RepeatButton(mode: String, size: Dp) = IconButton(
     icon = if (mode == "track") R.drawable.ic_repeat_one else R.drawable.ic_repeat,
     label = when (mode) {
-        "off" -> "전체 반복 켜기"
-        "context" -> "한 곡 반복 켜기"
-        else -> "반복 끄기"
+        "off" -> string(R.string.repeat_all)
+        "context" -> string(R.string.repeat_track)
+        else -> string(R.string.repeat_off)
     },
     action = actionRunCallback<RepeatAction>(),
     size = size,
@@ -370,7 +374,7 @@ private fun PlayButton(state: WidgetState, size: Dp) = Box(
 ) {
     Image(
         ImageProvider(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-        contentDescription = if (state.isPlaying) "일시 정지" else "재생",
+        contentDescription = if (state.isPlaying) string(R.string.pause) else string(R.string.play),
         modifier = GlanceModifier.size(size * 0.58f),
         colorFilter = ColorFilter.tint(Ink),
     )
@@ -381,7 +385,7 @@ private fun LikeButton(state: WidgetState, size: Dp) {
     val isLiked = state.isLiked ?: return
     IconButton(
         icon = if (isLiked) R.drawable.ic_heart else R.drawable.ic_heart_outline,
-        label = if (isLiked) "좋아요 취소" else "좋아요",
+        label = if (isLiked) string(R.string.unlike) else string(R.string.like),
         action = actionRunCallback<LikeAction>(),
         size = size,
         tint = if (isLiked) Accent else White,

@@ -34,7 +34,6 @@ import app.otolune.ui.AppShell
 import app.otolune.ui.AppViewModel
 import app.otolune.ui.LocalPronunciation
 import app.otolune.ui.OtoluneTheme
-import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
@@ -89,8 +88,8 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             model.playback.notices.collect { notice ->
                 val result = snackbar.showSnackbar(
-                    notice.text,
-                    actionLabel = "Spotify 열기".takeIf { notice.needsSpotify },
+                    notice.message.resolve(this@MainActivity),
+                    actionLabel = getString(R.string.open_spotify).takeIf { notice.needsSpotify },
                     duration = SnackbarDuration.Long,
                 )
                 if (result == SnackbarResult.ActionPerformed) openSpotify(null)
@@ -116,7 +115,7 @@ class MainActivity : ComponentActivity() {
         try {
             CustomTabsIntent.Builder().build().launchUrl(this, url.toUri())
         } catch (e: ActivityNotFoundException) {
-            model.playback.notify(IOException("웹 브라우저가 필요합니다.", e))
+            model.playback.notify(UserException(Message(R.string.error_browser), e))
         }
     }
 
@@ -129,7 +128,7 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(intent ?: throw ActivityNotFoundException())
         } catch (e: ActivityNotFoundException) {
-            model.playback.notify(IOException("Spotify 앱이 설치되어 있지 않습니다.", e))
+            model.playback.notify(UserException(Message(R.string.error_no_spotify), e))
         }
     }
 }

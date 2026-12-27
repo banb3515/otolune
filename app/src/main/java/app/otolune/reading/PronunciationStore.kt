@@ -10,19 +10,23 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
-/** 제목의 한글 발음을 찾는다. 사용자가 고친 값 → 예외 사전 → 자동 변환 순서다. */
+/** 제목의 발음을 찾는다. 사용자가 고친 값 → 예외 사전 → 자동 변환 순서다. */
 class PronunciationStore(
     private val reader: JapaneseReader,
     private val edits: Settings,
     private val options: Settings,
+    /** 사용자가 고르지 않았을 때 쓸 글자. 앱 언어에 따라 달라진다. */
+    private val defaultScript: () -> ReadingScript,
 ) {
-    private val cache = ConcurrentHashMap<String, Optional<String>>()
+    private val cache = ConcurrentHashMap<Pair<ReadingScript, String>, Optional<String>>()
     private val _revision = MutableStateFlow(0)
     private val _isEnabled = MutableStateFlow(options[ENABLED] != OFF)
+    private val _script = MutableStateFlow(currentScript())
 
-    /** 화면에 보일 발음이 달라질 때마다(고치기, 켜고 끄기) 올라간다. */
+    /** 화면에 보일 발음이 달라질 때마다(고치기, 켜고 끄기, 글자 바꾸기) 올라간다. */
     val revision: StateFlow<Int> = _revision.asStateFlow()
     val isEnabled: StateFlow<Boolean> = _isEnabled.asStateFlow()
+    val script: StateFlow<ReadingScript> = _script.asStateFlow()
 
     fun setEnabled(isEnabled: Boolean) {
         options.put(mapOf(ENABLED to if (isEnabled) null else OFF))
@@ -30,13 +34,30 @@ class PronunciationStore(
         _revision.update { it + 1 }
     }
 
+    fun setScript(script: ReadingScript) {
+        options.put(mapOf(SCRIPT to script.name))
+        refreshScript()
+    }
+
+    /** 앱 언어가 바뀌면 부른다. 글자를 직접 골라 두었으면 달라지지 않는다. */
+    fun refreshScript() {
+        val next = currentScript()
+        if (next == _script.value) return
+        _script.value = next
+        _revision.update { it + 1 }
+    }
+
+    private fun currentScript(): ReadingScript =
+        ReadingScript.entries.firstOrNull { it.name == options[SCRIPT] } ?: defaultScript()
+
     /** 발음 표시를 껐거나 일본어 제목이 아니면 null 이다. */
     suspend fun reading(title: String): String? {
         if (!_isEnabled.value || !JapaneseReader.hasJapanese(title)) return null
-        edits[JapaneseReader.japanesePart(title)]?.let { return it }
-        cache[title]?.let { return it.orElse(null) }
+        val script = _script.value
+        edits[editKey(title, script)]?.let { return it }
+        cache[script to title]?.let { return it.orElse(null) }
         return withContext(Dispatchers.Default) {
-            reader.read(title).also { cache[title] = Optional.ofNullable(it) }
+            reader.read(title, script).also { cache[script to title] = Optional.ofNullable(it) }
         }
     }
 
@@ -44,17 +65,27 @@ class PronunciationStore(
     fun cached(title: String): String? = if (_isEnabled.value) known(title) else null
 
     /** 표시를 꺼도 고치기 창에는 지금 발음을 채운다. */
-    fun known(title: String): String? =
-        edits[JapaneseReader.japanesePart(title)] ?: cache[title]?.orElse(null)
+    fun known(title: String): String? {
+        val script = _script.value
+        return edits[editKey(title, script)] ?: cache[script to title]?.orElse(null)
+    }
 
     /** 빈 값을 넣으면 자동 변환으로 돌아간다. */
     fun edit(title: String, reading: String) {
-        val key = JapaneseReader.japanesePart(title).ifEmpty { return }
-        edits.put(mapOf(key to reading.trim().ifEmpty { null }))
+        if (JapaneseReader.japanesePart(title).isEmpty()) return
+        edits.put(mapOf(editKey(title, _script.value) to reading.trim().ifEmpty { null }))
         _revision.update { it + 1 }
     }
 
+    /** 한글과 로마자는 따로 고친다. 한글은 예전 저장값을 그대로 읽도록 제목만 쓴다. */
+    private fun editKey(title: String, script: ReadingScript): String {
+        val part = JapaneseReader.japanesePart(title)
+        return if (script == ReadingScript.HANGUL) part else "$ROMAJI_PREFIX$part"
+    }
+
     private companion object {
+        const val SCRIPT = "script"
+        const val ROMAJI_PREFIX = "romaji:"
         const val ENABLED = "enabled"
         const val OFF = "off"
     }

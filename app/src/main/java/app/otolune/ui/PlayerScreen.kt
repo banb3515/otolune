@@ -1,6 +1,7 @@
 package app.otolune.ui
 
 import android.os.SystemClock
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import app.otolune.R
 import app.otolune.playback.NowPlaying
+import app.otolune.text
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -150,10 +153,10 @@ private fun PlayerContent(
     var isEditing by remember { mutableStateOf(false) }
     val showsReading by model.pronunciation.isEnabled.collectAsState()
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onCollapse != null) ActionIcon(R.drawable.ic_collapse, "접기", iconSize = 30.dp, onClick = onCollapse)
+        if (onCollapse != null) ActionIcon(R.drawable.ic_collapse, stringResource(R.string.collapse), iconSize = 30.dp, onClick = onCollapse)
         SecondaryText(track.album, Modifier.weight(1f).padding(horizontal = 8.dp))
-        if (showsReading) ActionIcon(R.drawable.ic_edit, "발음 수정", iconSize = 20.dp, onClick = { isEditing = true })
-        ActionIcon(R.drawable.ic_open, "Spotify에서 열기", iconSize = 20.dp, onClick = { onOpenSpotify(track.uri) })
+        if (showsReading) ActionIcon(R.drawable.ic_edit, stringResource(R.string.edit_reading), iconSize = 20.dp, onClick = { isEditing = true })
+        ActionIcon(R.drawable.ic_open, stringResource(R.string.open_in_spotify), iconSize = 20.dp, onClick = { onOpenSpotify(track.uri) })
     }
     // 멈추면 표지가 물러나 재생 여부가 한눈에 보인다.
     val scale by animateFloatAsState(
@@ -213,6 +216,7 @@ private fun TitleLines(title: String, artist: String) = Column(Modifier.animateC
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeekBar(track: NowPlaying, onSeek: (Long) -> Unit) = Column(Modifier.padding(top = 6.dp)) {
+    val label = stringResource(R.string.position)
     val position = rememberPosition(track)
     val duration = track.durationMs.coerceAtLeast(1).toFloat()
     val state = remember(track.title, duration) { SliderState(position.toFloat(), 0, 0f..duration) }
@@ -232,7 +236,7 @@ private fun SeekBar(track: NowPlaying, onSeek: (Long) -> Unit) = Column(Modifier
         enabled = track.durationMs > 0,
         thumb = { Spacer(Modifier.size(1.dp)) },
         track = { ProgressTrack(it.value / duration, thickness) },
-        modifier = Modifier.semantics { contentDescription = "재생 위치" },
+        modifier = Modifier.semantics { contentDescription = label },
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TimeText(formatTime(state.value.toLong()))
@@ -261,14 +265,14 @@ private fun PlayerControls(model: AppViewModel, track: NowPlaying) = Row(
         val isShuffled = track.shuffle == true
         ActionIcon(
             R.drawable.ic_shuffle,
-            if (isShuffled) "셔플 끄기" else "셔플 켜기",
+            if (isShuffled) stringResource(R.string.shuffle_off) else stringResource(R.string.shuffle_on),
             tint = if (isShuffled) active else idle,
             onClick = model::toggleShuffle,
         )
     } else {
         Spacer(Modifier.size(48.dp))
     }
-    ActionIcon(R.drawable.ic_previous, "이전 곡", Modifier.size(60.dp), iconSize = 42.dp, onClick = model::previous)
+    ActionIcon(R.drawable.ic_previous, stringResource(R.string.previous), Modifier.size(60.dp), iconSize = 42.dp, onClick = model::previous)
     val playSource = remember { MutableInteractionSource() }
     FilledIconButton(
         onClick = model::togglePlay,
@@ -282,19 +286,19 @@ private fun PlayerControls(model: AppViewModel, track: NowPlaying) = Row(
         AnimatedContent(track.isPlaying, transitionSpec = { iconSwap() }, label = "play") { isPlaying ->
             Icon(
                 painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                contentDescription = if (isPlaying) "일시 정지" else "재생",
+                contentDescription = if (isPlaying) stringResource(R.string.pause) else stringResource(R.string.play),
                 modifier = Modifier.size(40.dp),
             )
         }
     }
-    ActionIcon(R.drawable.ic_next, "다음 곡", Modifier.size(60.dp), iconSize = 42.dp, onClick = model::next)
+    ActionIcon(R.drawable.ic_next, stringResource(R.string.next), Modifier.size(60.dp), iconSize = 42.dp, onClick = model::next)
     if (isLoggedIn) {
         ActionIcon(
             if (track.repeat == "track") R.drawable.ic_repeat_one else R.drawable.ic_repeat,
             when (track.repeat) {
-                "track" -> "한 곡 반복 중"
-                "context" -> "전체 반복 중"
-                else -> "반복 안 함"
+                "track" -> stringResource(R.string.repeating_track)
+                "context" -> stringResource(R.string.repeating_all)
+                else -> stringResource(R.string.repeating_none)
             },
             tint = if (track.repeat == "track" || track.repeat == "context") active else idle,
             onClick = model::cycleRepeat,
@@ -320,13 +324,13 @@ private fun PlayerFooter(model: AppViewModel, track: NowPlaying) = Row(
     val timerLeft = rememberTimerLeft(model.sleepTimer)
     if (isLoggedIn) {
         Box(Modifier.weight(1f)) {
-            FooterButton(R.drawable.ic_device, track.deviceName ?: "기기 선택") { sheet = Sheet.DEVICES }
+            FooterButton(deviceIcon(track.deviceType), track.deviceName ?: stringResource(R.string.device)) { sheet = Sheet.DEVICES }
         }
     }
-    FooterButton(R.drawable.ic_timer, timerLeft?.let(::shortDuration) ?: "타이머", isOn = timerLeft != null) { sheet = Sheet.TIMER }
+    FooterButton(R.drawable.ic_timer, timerLeft?.let { shortDuration(it).text() } ?: stringResource(R.string.timer), isOn = timerLeft != null) { sheet = Sheet.TIMER }
     if (isLoggedIn) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            FooterButton(R.drawable.ic_list, "다음 곡") { sheet = Sheet.QUEUE }
+            FooterButton(R.drawable.ic_list, stringResource(R.string.up_next)) { sheet = Sheet.QUEUE }
         }
     }
     sheet?.let { open ->
@@ -352,29 +356,43 @@ private fun FooterButton(icon: Int, label: String, isOn: Boolean = false, onClic
 
 @Composable
 private fun DeviceSheet(model: AppViewModel, onDone: () -> Unit) = SheetList(
-    title = "재생 기기 선택",
-    emptyText = "사용할 수 있는 기기가 없습니다. 기기에서 Spotify를 실행해 주세요.",
+    title = stringResource(R.string.device_title),
+    emptyText = stringResource(R.string.device_empty),
     load = model::devices,
 ) { device ->
+    val color = if (device.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(
         Modifier.fillMaxWidth()
             .pressable(pressedScale = 0.98f, enabled = !device.isRestricted) { model.transferTo(device); onDone() }
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            device.name,
-            color = if (device.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        )
-        if (device.isActive) SecondaryText("재생 중")
+        Icon(painterResource(deviceIcon(device.type)), contentDescription = null, Modifier.size(26.dp), tint = color)
+        Column(Modifier.weight(1f)) {
+            Text(device.name, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (device.isActive) SecondaryText(stringResource(R.string.device_active))
+        }
     }
+}
+
+/** Spotify 는 노트북과 데스크톱을 모두 Computer 로 알려준다. 모르는 종류는 스피커로 보인다. */
+@DrawableRes
+private fun deviceIcon(type: String?): Int = when (type?.lowercase()) {
+    "smartphone" -> R.drawable.ic_device_phone
+    "computer" -> R.drawable.ic_device_computer
+    "tv", "stb", "castvideo" -> R.drawable.ic_device_tv
+    "tablet" -> R.drawable.ic_device_tablet
+    "automobile" -> R.drawable.ic_device_car
+    "gameconsole" -> R.drawable.ic_device_game
+    else -> R.drawable.ic_device
 }
 
 @Composable
 private fun QueueSheet(model: AppViewModel) = SheetList(
     modifier = Modifier.fillMaxHeight(QUEUE_SHEET_HEIGHT),
-    title = "다음 곡",
-    emptyText = "다음 곡이 없습니다",
+    title = stringResource(R.string.up_next),
+    emptyText = stringResource(R.string.up_next_empty),
     load = model::queue,
 ) { track ->
     Row(
@@ -415,7 +433,7 @@ private fun <T> SheetList(
         if (loaded.isNullOrEmpty()) {
             item {
                 Text(
-                    if (isLoading) "불러오는 중…" else emptyText,
+                    if (isLoading) stringResource(R.string.loading) else emptyText,
                     Modifier.padding(24.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

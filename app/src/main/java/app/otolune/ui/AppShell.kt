@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,16 +21,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -46,18 +39,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import app.otolune.playback.NowPlaying
 
-/** 이보다 넓으면(폴드를 펼쳤을 때) 탭을 왼쪽에, 재생 화면을 오른쪽에 붙인다. */
+/** 이보다 넓으면(폴드를 펼쳤을 때) WideLayout 을 쓴다. */
 private val WIDE_LAYOUT = 720.dp
-private val PLAYER_PANE_WIDTH = 380.dp
+
 private val DOCK_GAP = 10.dp
 
 /** 목록 화면의 배경은 글이 많아 재생 화면보다 옅게 번진다. */
-private const val PAGE_GLOW = 0.62f
+const val PAGE_GLOW = 0.62f
 private val TAB_BAR_HEIGHT = TABS_HEIGHT + DOCK_GAP
 private val MINI_PLAYER_HEIGHT = 64.dp
 
@@ -78,15 +70,23 @@ fun AppShell(
     LaunchedEffect(track == null) { if (track == null) model.isPlayerOpen = false }
     if (model.canGoBack && isLoggedIn) BackHandler(onBack = model::goBack)
     val screen = rememberBackdrop()
-    CompositionLocalProvider(LocalGlow provides glow, LocalScreen provides screen) { BoxWithConstraints(Modifier.fillMaxSize().recordTo(screen)) {
+    val languageFade = remember(screen) { LanguageFade(screen) }
+    CompositionLocalProvider(
+        LocalGlow provides glow,
+        LocalScreen provides screen,
+        LocalLanguageFade provides languageFade,
+    ) { BoxWithConstraints(Modifier.fillMaxSize().recordTo(screen)) {
         if (maxWidth >= WIDE_LAYOUT) {
-            WideLayout(model, isLoggedIn, track, cover, onLogin, onOpenWeb, onOpenSpotify)
+            CompositionLocalProvider(LocalIsWide provides true) {
+                WideLayout(model, isLoggedIn, track, cover, onLogin, onOpenWeb, onOpenSpotify)
+            }
         } else {
             CompactLayout(model, isLoggedIn, track, cover, onLogin, onOpenWeb, onOpenSpotify)
         }
         val lift = if (maxWidth >= WIDE_LAYOUT || model.isPlayerOpen) 0.dp else TAB_BAR_HEIGHT + MINI_PLAYER_HEIGHT
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = lift))
     } }
+    LanguageFadeOverlay(languageFade)
 }
 
 @Composable
@@ -138,43 +138,6 @@ private fun CompactLayout(
     }
 }
 
-@Composable
-private fun WideLayout(
-    model: AppViewModel,
-    isLoggedIn: Boolean,
-    track: NowPlaying?,
-    cover: ImageBitmap?,
-    onLogin: () -> Unit,
-    onOpenWeb: (String) -> Unit,
-    onOpenSpotify: (String?) -> Unit,
-) = Row(Modifier.fillMaxSize().ambient(LocalGlow.current, PAGE_GLOW)) {
-    if (isLoggedIn) {
-        NavigationRail(containerColor = Color.Transparent) {
-            Tab.entries.forEach { tab ->
-                NavigationRailItem(
-                    selected = model.tab == tab,
-                    onClick = { model.selectTab(tab) },
-                    icon = { Icon(painterResource(if (model.tab == tab) tab.selectedIcon else tab.icon), contentDescription = null) },
-                    label = { Text(tab.label) },
-                    colors = NavigationRailItemDefaults.colors(indicatorColor = Color.Transparent),
-                )
-            }
-        }
-    }
-    Box(Modifier.weight(1f).imePadding()) { MainPane(model, isLoggedIn, onLogin, onOpenWeb) }
-    if (track != null) {
-        PlayerScreen(
-            model,
-            track,
-            cover,
-            Modifier.width(PLAYER_PANE_WIDTH),
-            contentInsets = Modifier.systemBarsPadding(),
-            onCollapse = null,
-            onOpenSpotify = onOpenSpotify,
-        )
-    }
-}
-
 /** depth 가 클수록 안쪽 화면이다. */
 private data class PageTarget(val key: String, val depth: Int, val tab: Tab, val detail: Detail?)
 
@@ -189,7 +152,7 @@ private fun pageOf(model: AppViewModel, isLoggedIn: Boolean): PageTarget {
 }
 
 @Composable
-private fun MainPane(
+fun MainPane(
     model: AppViewModel,
     isLoggedIn: Boolean,
     onLogin: () -> Unit,

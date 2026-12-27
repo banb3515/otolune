@@ -1,6 +1,9 @@
 package app.otolune.spotify
 
+import app.otolune.Message
+import app.otolune.R
 import app.otolune.Settings
+import app.otolune.UserException
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -24,9 +27,9 @@ val SpotifyJson = Json {
     coerceInputValues = true
 }
 
-class NotLoggedInException : IOException("Spotify 로그인이 필요합니다.")
+class NotLoggedInException : UserException(Message(R.string.error_login_required))
 
-private class InvalidGrantException : IOException("로그인이 만료되었습니다. 다시 연결해 주세요.")
+private class InvalidGrantException : UserException(Message(R.string.error_login_expired))
 
 /** 로그인 한 번에 쓰는 값. Spotify 앱의 허용 창과 웹 로그인이 함께 쓴다. */
 data class LoginRequest(
@@ -83,9 +86,9 @@ class SpotifyAuth(
         val isExpected = isInTime && state != null && state == settings[STATE]
         settings.put(listOf(VERIFIER, STATE, STARTED_AT).associateWith { null })
         if (code == null) {
-            throw IOException(if (error == null) "Spotify 연결을 취소했습니다." else "Spotify에 연결하지 못했습니다. 다시 시도해 주세요.")
+            throw UserException(Message(if (error == null) R.string.error_login_canceled else R.string.error_login_failed))
         }
-        if (!isExpected || verifier == null) throw IOException("로그인 요청이 올바르지 않습니다. 다시 로그인해 주세요.")
+        if (!isExpected || verifier == null) throw UserException(Message(R.string.error_login_invalid))
         store(
             requestToken(
                 "grant_type" to "authorization_code",
@@ -138,12 +141,12 @@ class SpotifyAuth(
             http.newCall(request).execute().use { response ->
                 val body = response.body.string()
                 if ("invalid_grant" in body) throw InvalidGrantException()
-                if (!response.isSuccessful) throw IOException("Spotify 로그인 서버 오류 (${response.code})")
+                if (!response.isSuccessful) throw UserException(Message(R.string.error_login_server, response.code))
                 try {
                     SpotifyJson.decodeFromString<TokenResponse>(body)
                 } catch (e: SerializationException) {
                     // 공용 와이파이의 로그인 페이지처럼 엉뚱한 응답이 올 때
-                    throw IOException("Spotify 로그인 응답을 읽지 못했습니다. 네트워크 연결을 확인해 주세요.", e)
+                    throw UserException(Message(R.string.error_login_response), e)
                 }
             }
         }

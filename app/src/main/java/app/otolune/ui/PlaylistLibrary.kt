@@ -44,6 +44,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -102,12 +103,12 @@ fun LibraryScreen(model: AppViewModel) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             // 격자의 옆 여백만큼 도로 넓혀, 보기 방식을 바꿔도 제목이 움직이지 않는다.
             Column(Modifier.bleed(sidePadding)) {
-                ScreenTitle("보관함") { ActionIcon(R.drawable.ic_settings, "설정", onClick = model::openSettings) }
+                ScreenTitle(stringResource(R.string.library)) { SettingsAction(model) }
                 LibraryToolbar(view, model.library::setSort, model.library::setGrid)
             }
         }
         item(key = ReorderState.FIXED_KEY) {
-            LibraryEntry(view.isGrid, LIKED_TITLE, countText(model.liked.total), null, isLiked = true, onClick = model::openLiked)
+            LibraryEntry(view.isGrid, stringResource(R.string.liked_songs), countText(model.liked.total), null, isLiked = true, onClick = model::openLiked)
         }
         items(shown, key = { it.id }) { playlist ->
             val isDragged = drag.draggedId == playlist.id
@@ -144,10 +145,12 @@ fun LibraryScreen(model: AppViewModel) {
                     },
                 )
             }
+            val forward = stringResource(R.string.move_forward)
+            val backward = stringResource(R.string.move_backward)
             val moves = if (!canReorder) Modifier else Modifier.semantics {
                 customActions = listOf(
-                    CustomAccessibilityAction("앞으로 이동") { move(playlist.id, -1); true },
-                    CustomAccessibilityAction("뒤로 이동") { move(playlist.id, 1); true },
+                    CustomAccessibilityAction(forward) { move(playlist.id, -1); true },
+                    CustomAccessibilityAction(backward) { move(playlist.id, 1); true },
                 )
             }
             val detail = listOfNotNull(countText(playlist.trackCount), playlist.owner?.displayName).joinToString(" · ")
@@ -161,7 +164,7 @@ fun LibraryScreen(model: AppViewModel) {
             ) { model.openPlaylist(playlist) }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            ListFooter(playlists, "Spotify에서 플레이리스트를 만들면 여기에 표시됩니다")
+            ListFooter(playlists, stringResource(R.string.playlists_empty))
         }
     }
 }
@@ -181,13 +184,13 @@ private fun LibraryToolbar(view: LibraryView, onSort: (LibrarySort) -> Unit, onG
     var isOpen by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.pressable(RoundedCornerShape(20.dp), onClickLabel = "정렬 방식 선택") { isOpen = true }
+            Modifier.pressable(RoundedCornerShape(20.dp), onClickLabel = stringResource(R.string.sort_choose)) { isOpen = true }
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(painterResource(R.drawable.ic_sort), contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(view.sort.label, style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(view.sort.label), style = MaterialTheme.typography.labelLarge)
         }
         DropdownMenu(
             isOpen,
@@ -203,12 +206,12 @@ private fun LibraryToolbar(view: LibraryView, onSort: (LibrarySort) -> Unit, onG
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text(sort.label, color = color, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal)
-                            if (sort == LibrarySort.CUSTOM) SecondaryText("길게 누른 채 끌어서 순서 변경")
+                            Text(stringResource(sort.label), color = color, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal)
+                            if (sort == LibrarySort.CUSTOM) SecondaryText(stringResource(R.string.sort_custom_hint))
                         }
                     },
                     trailingIcon = {
-                        if (isSelected) Icon(painterResource(R.drawable.ic_check), "선택됨", Modifier.size(20.dp), tint = color)
+                        if (isSelected) Icon(painterResource(R.drawable.ic_check), stringResource(R.string.selected), Modifier.size(20.dp), tint = color)
                     },
                     onClick = {
                         onSort(sort)
@@ -221,7 +224,7 @@ private fun LibraryToolbar(view: LibraryView, onSort: (LibrarySort) -> Unit, onG
     Spacer(Modifier.weight(1f))
     ActionIcon(
         icon = if (view.isGrid) R.drawable.ic_rows else R.drawable.ic_grid,
-        label = if (view.isGrid) "목록으로 보기" else "격자로 보기",
+        label = if (view.isGrid) stringResource(R.string.view_list) else stringResource(R.string.view_grid),
         iconSize = 22.dp,
         onClick = { onGrid(!view.isGrid) },
     )

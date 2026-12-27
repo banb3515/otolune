@@ -4,33 +4,48 @@ import com.atilika.kuromoji.ipadic.Token
 import com.atilika.kuromoji.ipadic.Tokenizer
 import java.text.Normalizer
 
+/** 발음을 적는 글자. */
+enum class ReadingScript { HANGUL, ROMAJI }
+
 /**
- * 일본어 제목을 한글 발음으로 옮긴다.
+ * 일본어 제목을 한글이나 로마자 발음으로 옮긴다.
  *
- * Windows 용 Spicetify 확장(ko-pron)의 convert.js 를 옮긴 것이라, 규칙을 바꾸면 두 기기의 표시가 달라진다.
+ * 한글 규칙은 Windows 용 Spicetify 확장(ko-pron)의 convert.js 를 옮긴 것이라, 바꾸면 두 기기의 표시가 달라진다.
  */
 class JapaneseReader {
     // 사전을 읽는 데 1초 안팎이 걸려 처음 쓸 때 한 번만 만든다.
     private val tokenizer by lazy { Tokenizer() }
 
-    private val overrides: Map<String, String> by lazy {
+    /** 제목 → (한글, 로마자) */
+    private val overrides: Map<String, Map<ReadingScript, String>> by lazy {
         val stream = checkNotNull(JapaneseReader::class.java.getResourceAsStream("/reading/overrides.tsv"))
         stream.bufferedReader().useLines { lines ->
-            lines.filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+            lines.map { it.split('\t') }.filter { it.size == OVERRIDE_COLUMNS }.associate { (title, hangul, romaji) ->
+                title to mapOf(ReadingScript.HANGUL to hangul, ReadingScript.ROMAJI to romaji)
+            }
         }
     }
 
     /** 일본어가 없거나, 읽는 법을 모르는 한자가 섞여 있으면 null. */
-    fun read(title: String): String? {
+    fun read(title: String, script: ReadingScript): String? {
         val source = japanesePart(title).ifEmpty { return null }
-        return overrides[source] ?: convert(source)
+        return overrides[source]?.get(script) ?: convert(source, script)
     }
 
-    private fun convert(source: String): String? {
+    private fun convert(source: String, script: ReadingScript): String? {
+        val isRomaji = script == ReadingScript.ROMAJI
         val out = StringBuilder()
         val word = StringBuilder()
+        var isLowercase = false
         fun flush() {
-            out.append(KanaToHangul.convert(word.toString()))
+            val kana = word.toString()
+            out.append(
+                when {
+                    !isRomaji -> KanaToHangul.convert(kana)
+                    isLowercase && out.isNotBlank() -> KanaToRomaji.convert(kana)
+                    else -> KanaToRomaji.convert(kana).replaceFirstChar { it.uppercase() }
+                },
+            )
             word.clear()
         }
 
@@ -39,6 +54,7 @@ class JapaneseReader {
             val surface = token.surface
             if (!KANA.containsMatchIn(surface) && !KANJI.containsMatchIn(surface)) {
                 flush()
+                if (isRomaji && previous != null && surface.first().isLetterOrDigit()) out.append(' ')
                 if (surface != "ー") surface.forEach { out.append(PUNCTUATION[it] ?: it) }
                 previous = null
                 continue
@@ -46,10 +62,12 @@ class JapaneseReader {
             val kana = listOf(token.pronunciation, token.reading).firstOrNull { !it.isNullOrEmpty() && it != "*" }
                 ?: surface
             if (KANJI.containsMatchIn(kana)) return null
-            if (previous != null && !attaches(token, previous)) {
+            if (previous != null && !(if (isRomaji) attachesInRomaji(token, previous) else attaches(token, previous))) {
                 flush()
                 out.append(' ')
             }
+            if (isRomaji && previous == null && out.lastOrNull()?.isLetterOrDigit() == true) out.append(' ')
+            if (word.isEmpty()) isLowercase = standsAlone(token)
             // 단어를 통째로 바꿔야 요음·받침이 토큰 경계를 넘어 이어진다.
             word.append(kana)
             previous = token
@@ -79,7 +97,23 @@ class JapaneseReader {
             isDigitRun || surface.first() in CONTINUING_KANA || isSplitKatakana || isSplitKana
     }
 
+    /** 로마자에서는 조사와 だ·な 를 앞말과 띄어 쓴다(yoru ni kakeru). 한글은 붙여 쓴다(요루니 카케루). */
+    private fun attachesInRomaji(token: Token, previous: Token): Boolean = when {
+        token.surface.first() in CONTINUING_KANA -> true
+        standsAlone(token) -> false
+        standsAlone(previous) -> token.partOfSpeechLevel1 == "助動詞"
+        else -> attaches(token, previous)
+    }
+
+    private fun standsAlone(token: Token): Boolean =
+        (token.partOfSpeechLevel1 == "助詞" && token.surface !in VERB_ENDINGS) || token.conjugationType in COPULAS
+
     companion object {
+        private const val OVERRIDE_COLUMNS = 3
+
+        /** 조사로 분류되지만 동사에 붙는 말. */
+        private val VERB_ENDINGS = setOf("て", "ば", "ちゃ", "じゃ", "ながら", "つつ", "たり", "だり")
+        private val COPULAS = setOf("特殊・ダ", "特殊・デス")
         private val KANJI = Regex("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff々〆]")
         private val KANA = Regex("[\u3041-\u3096\u30a1-\u30fa]")
         private val HANGUL = Regex("[가-힣]")

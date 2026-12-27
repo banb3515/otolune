@@ -3,12 +3,14 @@ package app.otolune.ui
 import android.app.Application
 import android.util.Log
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.otolune.App
+import app.otolune.Message
 import app.otolune.R
 import app.otolune.playback.NowPlaying
 import app.otolune.spotify.Device
@@ -16,6 +18,7 @@ import app.otolune.spotify.Page
 import app.otolune.spotify.Playlist
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.Track
+import app.otolune.userMessage
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,10 +33,10 @@ sealed interface Detail {
     data class Collection(val playlist: Playlist?, val tracks: PagedList<Track>) : Detail
 }
 
-enum class Tab(val label: String, @DrawableRes val icon: Int, @DrawableRes val selectedIcon: Int) {
-    HOME("홈", R.drawable.ic_tab_home, R.drawable.ic_tab_home_on),
-    SEARCH("검색", R.drawable.ic_tab_search, R.drawable.ic_tab_search_on),
-    LIBRARY("보관함", R.drawable.ic_tab_library, R.drawable.ic_tab_library_on),
+enum class Tab(@StringRes val label: Int, @DrawableRes val icon: Int, @DrawableRes val selectedIcon: Int) {
+    HOME(R.string.home, R.drawable.ic_tab_home, R.drawable.ic_tab_home_on),
+    SEARCH(R.string.search, R.drawable.ic_tab_search, R.drawable.ic_tab_search_on),
+    LIBRARY(R.string.library, R.drawable.ic_tab_library, R.drawable.ic_tab_library_on),
 }
 
 /** 스크롤할 때 이어서 불러오는 목록. */
@@ -48,7 +51,7 @@ class PagedList<T : Any>(
         private set
     var isLoading by mutableStateOf(false)
         private set
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<Message?>(null)
         private set
     private var offset = 0
     var hasMore by mutableStateOf(true)
@@ -63,7 +66,7 @@ class PagedList<T : Any>(
             val page = try {
                 fetch(offset)
             } catch (e: IOException) {
-                error = e.message ?: "네트워크 연결을 확인해 주세요."
+                error = e.userMessage()
                 isLoading = false
                 return@launch
             }

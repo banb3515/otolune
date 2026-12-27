@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,19 +55,19 @@ fun HomeScreen(model: AppViewModel) {
     LaunchedEffect(Unit) { model.loadHome() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
         item {
-            ScreenTitle("홈") { ActionIcon(R.drawable.ic_settings, "설정", onClick = model::openSettings) }
+            ScreenTitle(stringResource(R.string.home)) { SettingsAction(model) }
         }
         item { Shortcuts(model) }
         if (model.recentTracks.isNotEmpty()) {
-            item { SectionTitle("최근 재생한 곡", Modifier.animateItem()) }
+            item { SectionTitle(stringResource(R.string.recently_played), Modifier.animateItem()) }
             item { Box(Modifier.animateItem()) { TrackCards(model, model.recentTracks) { editing = it } } }
         }
         if (model.topTracks.isNotEmpty()) {
-            item { SectionTitle("자주 듣는 곡", Modifier.animateItem()) }
+            item { SectionTitle(stringResource(R.string.top_songs), Modifier.animateItem()) }
             item { Box(Modifier.animateItem()) { TopTracks(model, model.topTracks) { editing = it } } }
         }
         if (model.playlists.items.size > SHORTCUT_PLAYLISTS) {
-            item { SectionTitle("내 플레이리스트", Modifier.animateItem()) }
+            item { SectionTitle(stringResource(R.string.my_playlists), Modifier.animateItem()) }
             item { PlaylistCards(model.playlists.items.drop(SHORTCUT_PLAYLISTS), model::openPlaylist) }
         }
     }
@@ -116,7 +118,7 @@ private fun ShortcutTile(playlist: Playlist?, modifier: Modifier, onClick: () ->
 ) {
     if (playlist == null) LikedCover(58.dp, corner = 0.dp) else Cover(playlist.cover, 58.dp, corner = 0.dp)
     Text(
-        if (playlist == null) titleWithReading("좋아요 표시한 곡") else titleWithReading(playlist.name),
+        if (playlist == null) titleWithReading(stringResource(R.string.liked_songs)) else titleWithReading(playlist.name),
         Modifier.padding(horizontal = 10.dp),
         style = MaterialTheme.typography.labelLarge,
         maxLines = 2,
@@ -134,7 +136,7 @@ private fun TrackCards(model: AppViewModel, tracks: List<Track>, onEdit: (String
             Modifier.animateItem().width(144.dp).pressable(
                 RoundedCornerShape(10.dp),
                 onLongClick = { onEdit(track.name) },
-                onLongClickLabel = "발음 수정",
+                onLongClickLabel = stringResource(R.string.edit_reading),
                 onClick = { model.play(tracks, index) },
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),

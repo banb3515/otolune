@@ -1,19 +1,20 @@
 package app.otolune.library
 
+import androidx.annotation.StringRes
+import app.otolune.R
 import app.otolune.Settings
 import app.otolune.spotify.Playlist
 import java.text.Collator
-import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class LibrarySort(val label: String) {
-    SPOTIFY("Spotify 기본순"),
-    NAME("이름순"),
-    OWNER("제작자순"),
-    SIZE("곡 많은 순"),
-    CUSTOM("사용자 지정 순서"),
+enum class LibrarySort(@StringRes val label: Int) {
+    SPOTIFY(R.string.sort_spotify),
+    NAME(R.string.sort_name),
+    OWNER(R.string.sort_owner),
+    SIZE(R.string.sort_size),
+    CUSTOM(R.string.sort_custom),
 }
 
 data class LibraryView(
@@ -62,12 +63,12 @@ class LibraryOptions(private val settings: Settings) {
 }
 
 fun LibraryView.arrange(playlists: List<Playlist>): List<Playlist> {
-    val byName = compareBy(Collator.getInstance(Locale.KOREAN), Playlist::name)
+    val byName = compareBy(Collator.getInstance(), Playlist::name)
     return when (sort) {
         LibrarySort.SPOTIFY -> playlists
         LibrarySort.NAME -> playlists.sortedWith(byName)
         LibrarySort.OWNER -> playlists.sortedWith(
-            compareBy<Playlist, String>(Collator.getInstance(Locale.KOREAN)) { it.owner?.displayName.orEmpty() }.then(byName),
+            compareBy<Playlist, String>(Collator.getInstance()) { it.owner?.displayName.orEmpty() }.then(byName),
         )
         LibrarySort.SIZE -> playlists.sortedByDescending { it.trackCount ?: 0 }
         LibrarySort.CUSTOM -> {

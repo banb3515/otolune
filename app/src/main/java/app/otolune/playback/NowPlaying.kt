@@ -21,6 +21,7 @@ data class NowPlaying(
     val shuffle: Boolean? = null,
     val repeat: String? = null,
     val deviceName: String? = null,
+    val deviceType: String? = null,
 ) {
     fun positionAt(now: Long): Long {
         val elapsed = if (isPlaying) (now - measuredAt).coerceAtLeast(0) else 0
@@ -32,6 +33,17 @@ data class NowPlaying(
         other != null && if (uri != null && other.uri != null) uri == other.uri else title == other.title
 
     companion object {
+        private const val WIDGET_POLL_MS = 20_000L
+        private const val IDLE_WIDGET_POLL_MS = 60_000L
+        private const val AFTER_TRACK_MS = 1_500L
+
+        /** 위젯을 위해 다음에 물을 때까지의 시간. 곡이 곧 끝나면 끝난 직후에 묻는다. */
+        fun widgetPollDelay(web: NowPlaying?, now: Long): Long {
+            if (web?.isPlaying != true) return IDLE_WIDGET_POLL_MS
+            val left = web.durationMs - web.positionAt(now)
+            return if (left in 1..WIDGET_POLL_MS) left + AFTER_TRACK_MS else WIDGET_POLL_MS
+        }
+
         /** Web 상태를 이 시간 안에 받았으면 지금 상태로 본다. */
         const val FRESH_MS = 45_000L
 
@@ -51,6 +63,7 @@ data class NowPlaying(
                 shuffle = response.shuffle,
                 repeat = response.repeat,
                 deviceName = response.device?.name,
+                deviceType = response.device?.type,
             )
         }
 
@@ -72,6 +85,7 @@ data class NowPlaying(
                 shuffle = web.shuffle,
                 repeat = web.repeat,
                 deviceName = web.deviceName,
+                deviceType = web.deviceType,
             )
         }
     }

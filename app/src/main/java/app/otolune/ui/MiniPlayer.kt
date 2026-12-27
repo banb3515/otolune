@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,7 +35,7 @@ fun MiniPlayer(model: AppViewModel, track: NowPlaying, cover: ImageBitmap?, modi
     val swipe = rememberSwipe(model, track, cover)
     Column(
         modifier.fillMaxWidth().then(swipe.gesture)
-            .pressable(pressedScale = 0.98f, onClickLabel = "재생 화면 열기") { model.isPlayerOpen = true },
+            .pressable(pressedScale = 0.98f, onClickLabel = stringResource(R.string.open_player)) { model.isPlayerOpen = true },
     ) {
         Row(Modifier.padding(start = 10.dp, top = 9.dp, end = 4.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).clipToBounds().onSizeChanged { swipe.width = it.width.toFloat() }) {
@@ -53,11 +54,11 @@ fun MiniPlayer(model: AppViewModel, track: NowPlaying, cover: ImageBitmap?, modi
             }
             ActionIcon(
                 icon = if (track.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                label = if (track.isPlaying) "일시 정지" else "재생",
+                label = if (track.isPlaying) stringResource(R.string.pause) else stringResource(R.string.play),
                 iconSize = 30.dp,
                 onClick = model::togglePlay,
             )
-            ActionIcon(R.drawable.ic_next, "다음 곡", iconSize = 28.dp, onClick = model::next)
+            ActionIcon(R.drawable.ic_next, stringResource(R.string.next), iconSize = 28.dp, onClick = model::next)
         }
         val position = rememberPosition(track)
         val fraction = if (track.durationMs > 0) position.toFloat() / track.durationMs else 0f

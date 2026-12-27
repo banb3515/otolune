@@ -2,16 +2,18 @@ package app.otolune
 
 import app.otolune.reading.JapaneseReader
 import app.otolune.reading.KanaToHangul
+import app.otolune.reading.KanaToRomaji
 import app.otolune.reading.PronunciationStore
+import app.otolune.reading.ReadingScript
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ReadingTest {
-    private fun check(vararg cases: Pair<String, String?>) {
+    private fun check(vararg cases: Pair<String, String?>, script: ReadingScript = ReadingScript.HANGUL) {
         val wrong = cases.mapNotNull { (source, expected) ->
-            val actual = reader.read(source)
+            val actual = reader.read(source, script)
             if (actual == expected) null else "$source → $actual (기대 $expected)"
         }
         assertEquals("", wrong.joinToString("\n"))
@@ -20,13 +22,13 @@ class ReadingTest {
     @Test
     fun `표시를 끄면 발음이 사라지고 다시 켜면 돌아온다`() = runBlocking {
         val options = MemorySettings()
-        val store = PronunciationStore(reader, MemorySettings(), options)
+        val store = PronunciationStore(reader, MemorySettings(), options) { ReadingScript.HANGUL }
         assertEquals("아이도루", store.reading("アイドル"))
         store.setEnabled(false)
         assertNull(store.reading("アイドル"))
         assertNull(store.cached("アイドル"))
         assertEquals("아이도루", store.known("アイドル"))
-        assertEquals(false, PronunciationStore(reader, MemorySettings(), options).isEnabled.value)
+        assertEquals(false, PronunciationStore(reader, MemorySettings(), options) { ReadingScript.HANGUL }.isEnabled.value)
         store.setEnabled(true)
         assertEquals("아이도루", store.reading("アイドル"))
     }
@@ -43,6 +45,57 @@ class ReadingTest {
             "ん" to "응",
         )
         cases.forEach { (kana, hangul) -> assertEquals(kana, hangul, KanaToHangul.convert(kana)) }
+    }
+
+    @Test
+    fun `가나를 헵번식 로마자로 옮긴다`() {
+        val cases = mapOf(
+            "アイドル" to "aidoru",
+            "がっこう" to "gakkou",
+            "マッチ" to "matchi",
+            "しんかんせん" to "shinkansen",
+            "れんあい" to "ren'ai",
+            "ファンタジー" to "fantajī",
+            "ヴァイオリン" to "vaiorin",
+            "きゃりー" to "kyarī",
+            "あっ" to "a",
+        )
+        cases.forEach { (kana, romaji) -> assertEquals(kana, romaji, KanaToRomaji.convert(kana)) }
+    }
+
+    @Test
+    fun `로마자는 조사를 띄어 쓰고 낱말 첫 글자를 대문자로 쓴다`() = check(
+        "夜に駆ける" to "Yoru ni Kakeru",
+        "残酷な天使のテーゼ" to "Zankoku na Tenshi no Tēze",
+        "愛をこめて花束を" to "Ai o Komete Hanataba o",
+        "君の名は" to "Kimi no Na wa",
+        "群青" to "Gunjō",
+        "春泥棒 - Spring Thief" to "Harudorobō",
+        "すきなの?Hello世界" to "Suki na no?Hello Sekai",
+        "KICK BACK" to null,
+        script = ReadingScript.ROMAJI,
+    )
+
+    @Test
+    fun `예외 사전에는 한글과 로마자가 모두 있다`() {
+        val lines = checkNotNull(javaClass.getResourceAsStream("/reading/overrides.tsv")).bufferedReader().readLines()
+        assertEquals(emptyList<String>(), lines.filter { line -> line.split('\t').let { it.size != 3 || it.any(String::isBlank) } })
+    }
+
+    @Test
+    fun `글자를 고르지 않으면 앱 언어를 따르고 고친 발음은 글자마다 따로 남는다`() = runBlocking {
+        var language = ReadingScript.HANGUL
+        val store = PronunciationStore(reader, MemorySettings(), MemorySettings()) { language }
+        store.edit("アイドル", "아이돌")
+        language = ReadingScript.ROMAJI
+        store.refreshScript()
+        assertEquals("Aidoru", store.reading("アイドル"))
+        store.edit("アイドル", "Idol")
+        assertEquals("Idol", store.reading("アイドル"))
+        store.setScript(ReadingScript.HANGUL)
+        assertEquals("아이돌", store.reading("アイドル"))
+        store.refreshScript()
+        assertEquals(ReadingScript.HANGUL, store.script.value)
     }
 
     @Test

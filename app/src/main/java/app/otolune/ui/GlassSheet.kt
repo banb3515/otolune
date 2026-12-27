@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -19,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 private val SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -31,6 +35,9 @@ private val SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 @Composable
 fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
     onDismissRequest = onDismiss,
+    // 넓은 화면에서는 창을 부른 재생 화면 위로만 올라온다.
+    modifier = if (LocalIsWide.current) Modifier.overPlayerPane() else Modifier,
+    sheetMaxWidth = if (LocalIsWide.current) PLAYER_PANE_WIDTH else BottomSheetDefaults.SheetMaxWidth,
     sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
     shape = SHAPE,
     containerColor = Color.Transparent,
@@ -46,4 +53,11 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
         )
         content()
     }
+}
+
+/** 가운데에 뜨는 창을 오른쪽 재생 화면 자리로 옮긴다. */
+@Composable
+private fun Modifier.overPlayerPane(): Modifier {
+    val screenWidth = LocalWindowInfo.current.containerSize.width
+    return absoluteOffset { IntOffset((screenWidth - PLAYER_PANE_WIDTH.roundToPx()) / 2 - PANE_GAP.roundToPx(), 0) }
 }

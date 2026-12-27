@@ -59,9 +59,7 @@ class NotificationPlayer(
     }
 
     fun start() {
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.player_channel), NotificationManager.IMPORTANCE_LOW),
-        )
+        createChannel()
         val dismissed = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 isDismissed = true
@@ -80,6 +78,17 @@ class NotificationPlayer(
             }.collectLatest { (track, isLiked) -> if (track == null) hide() else show(track, isLiked) }
         }
     }
+
+    fun onLanguageChanged() {
+        createChannel()
+        // 좋아요 단추의 이름이 남아 있지 않게 한다.
+        shown?.let { session?.setPlaybackState(stateOf(it)) }
+    }
+
+    /** 이미 있으면 이름만 바뀐다. */
+    private fun createChannel() = manager.createNotificationChannel(
+        NotificationChannel(CHANNEL, context.getString(R.string.player_channel), NotificationManager.IMPORTANCE_LOW),
+    )
 
     private fun NowPlaying.paused(): NowPlaying {
         val now = SystemClock.elapsedRealtime()
@@ -152,7 +161,7 @@ class NotificationPlayer(
             .setState(state, track.positionMs, if (track.isPlaying) 1f else 0f, track.measuredAt)
         if (shown.isLiked != null) {
             val icon = if (shown.isLiked) R.drawable.ic_heart else R.drawable.ic_heart_outline
-            builder.addCustomAction(LIKE, if (shown.isLiked) "좋아요 취소" else "좋아요", icon)
+            builder.addCustomAction(LIKE, context.getString(if (shown.isLiked) R.string.unlike else R.string.like), icon)
         }
         return builder.build()
     }

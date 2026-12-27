@@ -41,7 +41,7 @@ private val BLUR = 28.dp
 private val INK = Color(Night.INK)
 
 /** 유리 위쪽 모서리가 빛을 받은 것처럼 보이는 테두리. */
-private val RIM = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f)))
+val RIM = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.05f)))
 private val FROST = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.05f)))
 
 /** 지금 곡의 표지에서 번져 나오는 두 가지 색. 색이 바뀌는 동안 그리기만 다시 하도록 State 로 둔다. */

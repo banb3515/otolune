@@ -25,9 +25,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.otolune.Message
+import app.otolune.R
 import app.otolune.playback.SleepTimer
+import app.otolune.text
 import java.util.Date
 import kotlinx.coroutines.delay
 
@@ -50,14 +54,17 @@ fun rememberTimerLeft(timer: SleepTimer): Long? {
 }
 
 /** 단추에 넣는 짧은 표시. 1분 아래로는 초를 보여 준다. */
-fun shortDuration(ms: Long): String {
+fun shortDuration(ms: Long): Message {
     val seconds = (ms + 999) / 1000
-    if (seconds < 60) return "${seconds}초"
+    if (seconds < 60) return Message(R.string.duration_seconds, seconds)
     return minutesText(((seconds + 59) / 60).toInt())
 }
 
-fun minutesText(minutes: Int): String =
-    listOfNotNull("${minutes / 60}시간".takeIf { minutes >= 60 }, "${minutes % 60}분".takeIf { minutes % 60 > 0 }).joinToString(" ")
+fun minutesText(minutes: Int): Message = when {
+    minutes < 60 -> Message(R.string.duration_minutes, minutes)
+    minutes % 60 == 0 -> Message(R.string.duration_hours, minutes / 60)
+    else -> Message(R.string.duration_hours_minutes, minutes / 60, minutes % 60)
+}
 
 @Composable
 fun TimerSheet(timer: SleepTimer, onDone: () -> Unit) = Column(
@@ -71,18 +78,18 @@ fun TimerSheet(timer: SleepTimer, onDone: () -> Unit) = Column(
         timer.set(minutes)
         onDone()
     }
-    Text("재생 타이머", style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.timer_title), style = MaterialTheme.typography.titleLarge)
     val end = endsAt
     if (end != null && left != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${shortDuration(left)} 남음", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                SecondaryText("${DateFormat.getTimeFormat(LocalContext.current).format(Date(end))}에 음악이 멈춥니다")
+                Text(stringResource(R.string.timer_left, shortDuration(left).text()), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                SecondaryText(stringResource(R.string.timer_ends, DateFormat.getTimeFormat(LocalContext.current).format(Date(end))))
             }
-            TextButton(onClick = { timer.cancel(); onDone() }) { Text("타이머 끄기") }
+            TextButton(onClick = { timer.cancel(); onDone() }) { Text(stringResource(R.string.timer_cancel)) }
         }
     } else {
-        SecondaryText("선택한 시간이 지나면 음악이 자동으로 멈춥니다")
+        SecondaryText(stringResource(R.string.timer_description), maxLines = 2)
     }
     AnimatedContent(isCustom, label = "timer") { isEditing ->
         if (isEditing) CustomTime(::start) else Presets(::start) { isCustom = true }
@@ -92,7 +99,7 @@ fun TimerSheet(timer: SleepTimer, onDone: () -> Unit) = Column(
 @Composable
 private fun Presets(onStart: (Int) -> Unit, onCustom: () -> Unit) =
     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val chips = PRESETS.map { minutesText(it) to { onStart(it) } } + ("시간 설정" to onCustom)
+        val chips = PRESETS.map { minutesText(it).text() to { onStart(it) } } + (stringResource(R.string.timer_custom) to onCustom)
         chips.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { (label, onClick) ->
@@ -113,10 +120,10 @@ private fun CustomTime(onStart: (Int) -> Unit) = Column(verticalArrangement = Ar
     var minutes by remember { mutableIntStateOf(DEFAULT_MINUTES) }
     val total = hours * 60 + minutes
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        TimeWheel(24, hours, "시간", Modifier.weight(1f)) { hours = it }
-        TimeWheel(60, minutes, "분", Modifier.weight(1f)) { minutes = it }
+        TimeWheel(24, hours, stringResource(R.string.timer_hours), Modifier.weight(1f)) { hours = it }
+        TimeWheel(60, minutes, stringResource(R.string.timer_minutes), Modifier.weight(1f)) { minutes = it }
     }
     Button(onClick = { onStart(total) }, enabled = total > 0, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-        Text(if (total == 0) "시간을 선택해 주세요" else "${minutesText(total)} 후 멈추기")
+        Text(if (total == 0) stringResource(R.string.timer_choose) else stringResource(R.string.timer_start, minutesText(total).text()))
     }
 }

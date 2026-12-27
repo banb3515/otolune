@@ -2,9 +2,9 @@ package app.otolune.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
@@ -30,19 +30,23 @@ class PlayerWidget : GlanceAppWidget() {
         val updater = App.graph(context).widgetUpdater
         provideContent {
             val frame by updater.frame.collectAsState()
-            WidgetContent(frame)
+            // 언어가 바뀌면 내용이 같아도 문구를 다시 읽는다.
+            key(frame.language) { WidgetContent(frame) }
         }
     }
 
-    override suspend fun providePreview(context: Context, widgetCategory: Int) = provideContent { Sample() }
-
-    @Composable
-    private fun Sample() = WidgetContent(WidgetFrame(SAMPLE))
+    override suspend fun providePreview(context: Context, widgetCategory: Int) {
+        val store = App.graph(context).pronunciation
+        val sample = SAMPLE.copy(
+            reading = store.reading(SAMPLE.title),
+            upNext = SAMPLE.upNext.map { it.copy(reading = store.reading(it.title)) },
+        )
+        provideContent { WidgetContent(WidgetFrame(sample)) }
+    }
 
     private companion object {
         val SAMPLE = WidgetState(
             title = "夜に駆ける",
-            reading = "요루니 카케루",
             artist = "YOASOBI",
             durationMs = 258_000,
             positionMs = 97_000,
@@ -51,9 +55,9 @@ class PlayerWidget : GlanceAppWidget() {
             repeat = "off",
             tint = 0xFF3A2A4A.toInt(),
             upNext = listOf(
-                UpNext("怪獣の花唄", "카이주노 하나우타", "Vaundy"),
-                UpNext("ケセラセラ", "케세라세라", "Mrs. GREEN APPLE"),
-                UpNext("春泥棒", "하루도로보", "ヨルシカ"),
+                UpNext("怪獣の花唄", null, "Vaundy"),
+                UpNext("ケセラセラ", null, "Mrs. GREEN APPLE"),
+                UpNext("春泥棒", null, "ヨルシカ"),
             ),
         )
     }

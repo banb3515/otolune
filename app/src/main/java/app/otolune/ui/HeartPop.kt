@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.otolune.R
@@ -67,7 +68,7 @@ fun LikeIcon(isLiked: Boolean, iconSize: Dp = 22.dp, onClick: () -> Unit) {
         Burst(Modifier.size(iconSize * 2.6f)) { burst.value }
         ActionIcon(
             icon = if (isLiked) R.drawable.ic_heart else R.drawable.ic_heart_outline,
-            label = if (isLiked) "좋아요 취소" else "좋아요",
+            label = if (isLiked) stringResource(R.string.unlike) else stringResource(R.string.like),
             modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
             tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             iconSize = iconSize,
