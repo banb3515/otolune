@@ -231,7 +231,7 @@ private fun TitleLines(title: String, artist: String, onTitle: () -> Unit, onArt
 /** 평소에는 가는 막대만 있고, 끌 때 굵어진다. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekBar(track: NowPlaying, onSeek: (Long) -> Unit) = Column(Modifier.padding(top = 6.dp)) {
+fun SeekBar(track: NowPlaying, onSeek: (Long) -> Unit) = Column(Modifier.padding(top = 6.dp)) {
     val label = stringResource(R.string.position)
     val position = rememberPosition(track)
     val duration = track.durationMs.coerceAtLeast(1).toFloat()
@@ -268,7 +268,7 @@ private fun TimeText(text: String) = Text(
 )
 
 @Composable
-private fun PlayerControls(model: AppViewModel, track: NowPlaying) = Row(
+fun PlayerControls(model: AppViewModel, track: NowPlaying) = Row(
     Modifier.fillMaxWidth().padding(vertical = 6.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
@@ -330,7 +330,7 @@ private enum class Sheet { DEVICES, TIMER, QUEUE }
 private const val QUEUE_SHEET_HEIGHT = 0.72f
 
 @Composable
-private fun PlayerFooter(model: AppViewModel, track: NowPlaying) = Row(
+fun PlayerFooter(model: AppViewModel, track: NowPlaying) = Row(
     Modifier.fillMaxWidth().height(56.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,

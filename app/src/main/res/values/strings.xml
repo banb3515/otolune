@@ -237,6 +237,7 @@
     <string name="voice_own_language">en-US</string>
     <string name="voice_playing">Playing “%1$s”.</string>
     <string name="voice_unavailable">No speech recognition app was found on this phone.</string>
+    <string name="desk_close">Close desk mode</string>
     <plurals name="songs">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

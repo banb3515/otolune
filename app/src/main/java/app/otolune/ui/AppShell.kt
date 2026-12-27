@@ -82,14 +82,22 @@ fun AppShell(
         LocalScreen provides screen,
         LocalLanguageFade provides languageFade,
     ) { BoxWithConstraints(Modifier.fillMaxSize().recordTo(screen)) {
-        if (maxWidth >= WIDE_LAYOUT) {
+        val playing = track
+        val hinge = rememberDeskHinge(isEnabled = playing != null)
+        // 닫으면 폈다가 다시 접을 때까지 뜨지 않는다.
+        var isDeskClosed by remember(hinge == null) { mutableStateOf(false) }
+        val isDesk = hinge != null && playing != null && !isDeskClosed
+        if (hinge != null && playing != null && !isDeskClosed) {
+            BackHandler { isDeskClosed = true }
+            DeskScreen(model, playing, cover, hinge) { isDeskClosed = true }
+        } else if (maxWidth >= WIDE_LAYOUT) {
             CompositionLocalProvider(LocalIsWide provides true) {
                 WideLayout(model, isLoggedIn, track, cover, onLogin, onOpenWeb, onOpenSpotify)
             }
         } else {
             CompactLayout(model, isLoggedIn, track, cover, onLogin, onOpenWeb, onOpenSpotify)
         }
-        val lift = if (maxWidth >= WIDE_LAYOUT || model.isPlayerOpen) 0.dp else TAB_BAR_HEIGHT + MINI_PLAYER_HEIGHT
+        val lift = if (isDesk || maxWidth >= WIDE_LAYOUT || model.isPlayerOpen) 0.dp else TAB_BAR_HEIGHT + MINI_PLAYER_HEIGHT
         TrackMenus(model, onLogin)
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = lift))
     } }
