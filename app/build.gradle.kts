@@ -6,8 +6,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val localProperties = Properties().apply {
-    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+fun propertiesOf(file: File) = Properties().apply { file.takeIf { it.exists() }?.inputStream()?.use(::load) }
+
+val localProperties = propertiesOf(rootProject.file("local.properties"))
+
+/** 배포용 서명 정보가 든 파일. 저장소 밖에 두고 local.properties 의 signing.properties 에 경로를 적는다. */
+val signing = localProperties.getProperty("signing.properties")?.let { propertiesOf(File(it)) }
+    ?.takeIf { it.keys.containsAll(listOf("storeFile", "storePassword", "keyAlias")) }
+
+// 서명하지 못한 배포판은 설치되지 않으므로 만들지 않는다. 다른 빌드에는 영향이 없다.
+if (signing == null && gradle.startParameter.taskNames.any { it.contains("Dist") }) {
+    throw GradleException("dist 빌드에는 서명 정보가 필요합니다. local.properties 의 signing.properties 를 확인해 주세요.")
 }
 
 android {
@@ -19,11 +28,21 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0"
+        versionName = "0.1.0"
         // Client ID 는 비밀값이 아니다(PKCE). 비워 두면 앱 화면에서 입력한다.
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${localProperties.getProperty("spotify.clientId", "")}\"")
     }
     buildFeatures { compose = true; buildConfig = true }
+    signingConfigs {
+        if (signing != null) {
+            create("dist") {
+                storeFile = File(signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("storePassword")
+            }
+        }
+    }
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -39,12 +58,20 @@ android {
             // 개인 기기 설치용이라 디버그 키로 서명한다.
             signingConfig = signingConfigs.getByName("debug")
         }
+        // 다른 사람에게 나눠 주는 판. Client ID 를 넣지 않아 각자 앱에서 입력한다.
+        create("dist") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"\"")
+            signingConfig = signingConfigs.findByName("dist")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    packaging { resources.excludes += "META-INF/*.md" }
+    // 발음 사전의 고지문(NOTICE.md)은 앱과 함께 나가야 한다. 겹치는 LICENSE.md 는 내용이 같다.
+    packaging { resources.pickFirsts += "META-INF/*.md" }
 }
 
 dependencies {
