@@ -4,31 +4,34 @@
 
 # Otolune
 
-**An Android music player for Spotify that reads Japanese titles in Hangul**
+**An Android music player for Spotify that shows how Japanese titles are read, in romaji or Hangul**
 
-`夜に駆ける` becomes `夜に駆ける (요루니 카케루)` in the app, on home screen widgets and in the notification shade.
+`夜に駆ける` becomes `夜に駆ける (Yoru ni Kakeru)` or `夜に駆ける (요루니 카케루)` in the app, on home screen widgets and in the notification shade.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%2012%2B-lightgrey)](#requirements)
 
 **English** · [한국어](README.ko.md)
 
-[Features](#features) · [Build and install](#build-and-install) · [How it works](#how-it-works) · [FAQ](#faq) · [Development](#development)
+[Features](#features) · [Install](#install) · [Build](#build) · [How it works](#how-it-works) · [FAQ](#faq) · [Development](#development)
 
-<img src="docs/screenshots/home.png" width="270" alt="Home screen with shortcuts, recent songs and the floating player" /> <img src="docs/screenshots/player.png" width="270" alt="Player screen with the reading under the title" /> <img src="docs/screenshots/library.png" width="270" alt="Library in the grid view" />
+<img src="docs/screenshots/en/unfolded.png" width="820" alt="Unfolded foldable: menu and playlists, song list and player side by side" />
+
+<img src="docs/screenshots/en/home.png" width="270" alt="Home screen with shortcuts, recent songs and the floating player" /> <img src="docs/screenshots/en/player.png" width="270" alt="Player screen with the reading under the title" /> <img src="docs/screenshots/en/library.png" width="270" alt="Library" />
 
 </div>
 
 > [!IMPORTANT]
 > - Otolune is an **unofficial** project. It is not affiliated with or endorsed by Spotify.
 > - It does not stream audio. It controls the Spotify app on your phone or another Spotify Connect device, and playback control needs **Spotify Premium**.
-> - There is no prebuilt APK. You build it with your own Spotify Client ID.
-> - The app's interface is in Korean.
+> - The APK does not include a Spotify Client ID. **You need to create your own**, which is free, and enter it in the app.
 
 ## Features
 
-- **Hangul readings.** Worked out on the device from the Japanese title. You can turn them off, or correct any reading yourself.
+- **Readings in romaji or Hangul.** Worked out on the device from the Japanese title. You can turn them off, or correct any reading yourself.
+- **English and Korean.** Follows the phone's language, or pick one in the settings on Android 13 or later.
 - **Your Spotify.** Playlists, liked songs, search, recent and top songs, up next, and switching the playback device.
+- **Made for foldables too.** Unfolded, the playlists, the song list and the player sit side by side.
 - **Library your way.** List or grid, five sort orders, and long-press drag for a custom order.
 - **Swipe to skip.** On the floating player, swipe left for the next song and right for the previous one.
 - **Home screen widget.** The layout follows the size you give it, with a progress bar, shuffle and repeat. The largest one lists the next songs, and tapping one plays it.
@@ -39,46 +42,54 @@
 
 <div align="center">
 
-<img src="docs/screenshots/widgets.png" width="360" alt="Two sizes of the home screen widget" />
+<img src="docs/screenshots/en/widget.png" width="420" alt="Home screen widget with the reading, progress bar and controls" />
 
 </div>
-
-Screenshots use the mock server's sample data and placeholder covers.
 
 ## Requirements
 
 - Android 12 or later
 - The Spotify app and Spotify Premium
-- A Spotify Client ID (free)
+- Your own Spotify Client ID (free)
 - To build: the Android SDK and JDK 17 or later
 
-## Build and install
+## Install
 
-1. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and turn on **Web API** and **Android**.
+1. Download the APK from [Releases](https://github.com/banb3515/otolune/releases) and install it.
+2. Create an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and turn on **Web API** and **Android**. Otolune shows these values on its first screen, with copy buttons.
    - Redirect URI: `otolune://callback`
-   - Android package: `app.otolune`, with the SHA-1 of your signing key (`./gradlew signingReport`)
-2. Put the Client ID in `local.properties`, or leave it out and enter it in the app.
+   - Android package: `app.otolune`
+   - SHA-1: `24:0D:80:D0:30:C2:10:8A:F7:5D:FB:CD:9E:B1:83:43:29:9A:EE:E8`
+3. Paste the app's Client ID into Otolune, connect Spotify and allow **notification access**.
+
+## Build
+
+1. Create a Spotify app as above, but register the SHA-1 of your own signing key (`./gradlew signingReport`).
+2. Put the Client ID in `local.properties` to build it into the app. Without it, the app asks for one.
 
    ```properties
    spotify.clientId=YOUR_CLIENT_ID
    ```
 
-3. Build and install. The release build is signed with your local debug key, so use your own key if you distribute it.
+3. Build and install. This build is signed with your local debug key and is meant for your own phone.
 
    ```sh
    ./gradlew :app:assembleRelease
    adb install -r app/build/outputs/apk/release/app-release.apk
    ```
 
-4. Open the app, connect Spotify and allow **notification access**.
+To share a build, use `./gradlew :app:assembleDist`. It never contains your Client ID and is signed with your own key: point `signing.properties` in `local.properties` to a file with `storeFile`, `storePassword` and `keyAlias`, and keep that file out of the repository. An APK signed with a different key cannot be installed over another one, so uninstall the old one first.
 
 ## How it works
 
-- **Readings.** [Kuromoji](https://github.com/atilika/kuromoji) with the IPADIC dictionary turns the title into kana, and Otolune writes the kana in Hangul. Known exceptions are in [`overrides.tsv`](app/src/main/resources/reading/overrides.tsv).
+- **Readings.** [Kuromoji](https://github.com/atilika/kuromoji) with the IPADIC dictionary turns the title into kana, and Otolune writes the kana in romaji (Hepburn) or Hangul. Known exceptions are in [`overrides.tsv`](app/src/main/resources/reading/overrides.tsv).
 - **Playback.** Changes on the phone come straight from Spotify's media session. The Web API fills in the rest, such as likes, the queue and other devices.
 - **Login.** Authorization Code with PKCE, so there is no client secret. Tokens are stored encrypted on the device, and Otolune has no server of its own.
 
 ## FAQ
+
+**Why do I need my own Client ID?**
+Spotify limits a personal developer app to a handful of registered users, so one shared Client ID would not work for everyone.
 
 **Why does it need notification access?**
 Android requires it to read and control another app's media session. Otolune uses it only for Spotify.
@@ -103,4 +114,4 @@ Run the tests with `./gradlew :app:testDebugUnitTest`.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Licences of the libraries and the dictionary are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
