@@ -92,11 +92,25 @@ class PhoneSession(private val context: Context) {
             durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0),
             positionMs = playback?.position?.coerceAtLeast(0) ?: 0,
             measuredAt = playback?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(),
-            isPlaying = playback?.state == PlaybackState.STATE_PLAYING,
+            isPlaying = isPlaying(playback?.state),
             art = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART),
         )
     }
+}
+
+/**
+ * 곡을 넘기면 Spotify 는 잠깐 불러오는 중이 된다. 이를 멈춤으로 보면 알림창에서 우리 플레이어가
+ * Spotify 플레이어 뒤로 밀리고, 위젯의 재생 단추도 깜빡인다.
+ */
+fun isPlaying(state: Int?): Boolean = when (state) {
+    PlaybackState.STATE_PLAYING,
+    PlaybackState.STATE_BUFFERING,
+    PlaybackState.STATE_SKIPPING_TO_NEXT,
+    PlaybackState.STATE_SKIPPING_TO_PREVIOUS,
+    PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM,
+    -> true
+    else -> false
 }
 
 private val MediaMetadata.title: String?

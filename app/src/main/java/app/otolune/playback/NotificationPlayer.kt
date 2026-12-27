@@ -21,6 +21,7 @@ import app.otolune.R
 import app.otolune.Settings
 import app.otolune.reading.PronunciationStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,7 +77,11 @@ class NotificationPlayer(
                 val uri = phoneTrack?.uri ?: merged?.uri?.takeIf { merged.isSameTrack(phoneTrack) }
                 if (phoneTrack?.isPlaying == true) isDismissed = false
                 phoneTrack?.takeIf { isEnabled && !isDismissed }?.copy(uri = uri) to liked[uri]
-            }.collectLatest { (track, isLiked) -> if (track == null) hide() else show(track, isLiked) }
+            }.collectLatest { (track, isLiked) ->
+                // 곡이 바뀌는 동안 정보가 여러 번 나뉘어 온다. 그때마다 알리면 시스템이 일부를 버려서, 잠잠해진 뒤 한 번만 알린다.
+                if (shown != null) delay(SETTLE_MS)
+                if (track == null) hide() else show(track, isLiked)
+            }
         }
     }
 
@@ -193,6 +198,7 @@ class NotificationPlayer(
         const val TAG = "OtolunePlayer"
         const val CHANNEL = "player"
         const val ID = 1
+        const val SETTLE_MS = 100L
         const val LIKE = "like"
         const val DISMISSED = "app.otolune.PLAYER_DISMISSED"
         const val ENABLED = "enabled"
