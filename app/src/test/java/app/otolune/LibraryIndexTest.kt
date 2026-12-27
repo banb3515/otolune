@@ -66,6 +66,33 @@ class LibraryIndexTest {
     }
 
     @Test
+    fun `받아쓰기가 조금 틀려도 말한 곡을 찾는다`() = runBlocking {
+        val remix = track("4", "Melt - Remix", "ryo")
+        index.load(listOf(source(heaven, night, tokyo, remix)))
+        suspend fun hear(vararg heard: String) = index.hear(heard.toList(), 10).map { it.track.name to it.isSure }
+        val sure = listOf("夜に駆ける" to true)
+        listOf("요루니 카케루", "요루 니가 케루", "夜にかける", "yoasobi 夜に駆ける", "yoru ni kakeru").forEach { assertEquals(it, sure, hear(it)) }
+        assertEquals("후보 가운데 맞는 것을 쓴다", sure, hear("여름이 가게", "요루니 카케루"))
+        assertEquals(listOf("Melt - Remix" to true), hear("melt"))
+        assertEquals("가수만 말하면 틀지 않고 보여 준다", listOf("夜に駆ける" to false), hear("yoasobi"))
+        assertEquals(emptyList<Any>(), hear("안녕하세요 반갑습니다"))
+        assertEquals(emptyList<Any>(), hear(""))
+    }
+
+    @Test
+    fun `어느 곡인지 헷갈리면 바로 틀지 않는다`() = runBlocking {
+        val idol = track("5", "アイドル", "YOASOBI")
+        val love = track("6", "アイ", "YOASOBI")
+        val cover = track("7", "天国", "다른 가수")
+        val album = track("8", "夜に駆ける", "YOASOBI")
+        index.load(listOf(source(love, idol, heaven, cover, night, album)))
+        suspend fun sure(heard: String) = index.hear(listOf(heard), 10).filter { it.isSure }.map { it.track.uri }
+        assertEquals("짧은 제목이 겹쳐도 긴 제목을 고른다", listOf(idol.uri), sure("YOASOBI アイドル"))
+        assertEquals("제목이 같은 다른 가수의 곡", emptyList<String>(), sure("텐고쿠"))
+        assertEquals("앨범에 또 실린 같은 곡", listOf(night.uri), sure("요루니 카케루"))
+    }
+
+    @Test
     fun `곡이 담긴 곳을 알고 앱에서 바꾼 것을 따라간다`() = runBlocking {
         var calls = 0
         fun list(version: String, vararg tracks: Track) = TrackSource("list", version) {

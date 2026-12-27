@@ -231,6 +231,12 @@
     <string name="words_unknown">Unknown</string>
     <string name="resume_at">Resume · %1$s %2$s</string>
     <string name="resume_gone">That song is no longer in this list, so it can’t be resumed.</string>
+    <string name="voice_prompt">Say a song title</string>
+    <string name="voice_japanese">Speak Japanese</string>
+    <string name="voice_own">Speak English</string>
+    <string name="voice_own_language">en-US</string>
+    <string name="voice_playing">Playing “%1$s”.</string>
+    <string name="voice_unavailable">No speech recognition app was found on this phone.</string>
     <plurals name="songs">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

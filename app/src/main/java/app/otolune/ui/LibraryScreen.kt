@@ -1,8 +1,14 @@
 package app.otolune.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -57,6 +64,9 @@ fun countText(count: Int?): String? = count?.let { pluralStringResource(R.plural
 
 private val SEARCH_SHAPE = RoundedCornerShape(16.dp)
 
+/** 받아쓰기가 돌려줄 후보의 수. */
+private const val VOICE_RESULTS = 5
+
 @Composable
 fun SearchScreen(model: AppViewModel) = Column(Modifier.fillMaxSize()) {
     val focus = LocalFocusManager.current
@@ -83,6 +93,7 @@ fun SearchScreen(model: AppViewModel) = Column(Modifier.fillMaxSize()) {
         ),
         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp).frost(SEARCH_SHAPE),
     )
+    if (model.query.isBlank()) VoiceButtons(model)
     // 플레이리스트 목록을 다 받아야 그 안의 곡도 읽을 수 있다.
     val playlists = model.playlists
     LaunchedEffect(playlists.items.size, playlists.isLoading) {
@@ -99,6 +110,36 @@ fun SearchScreen(model: AppViewModel) = Column(Modifier.fillMaxSize()) {
             focus.clearFocus()
             model.search(query)
             keepQuery()
+        }
+    }
+}
+
+/** 받아쓰기는 한 번에 한 언어만 알아들어서, 말할 언어를 먼저 고른다. */
+@Composable
+private fun VoiceButtons(model: AppViewModel) {
+    val listener = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        model.searchByVoice(result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty())
+    }
+    val prompt = stringResource(R.string.voice_prompt)
+    fun listen(language: String) {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, VOICE_RESULTS)
+        try {
+            listener.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            model.warnNoVoice()
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val own = stringResource(R.string.voice_own_language)
+        listOf("ja-JP" to R.string.voice_japanese, own to R.string.voice_own).forEach { (language, label) ->
+            OutlinedButton(onClick = { listen(language) }, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                Icon(painterResource(R.drawable.ic_mic), contentDescription = null, Modifier.size(18.dp))
+                Text(stringResource(label), Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

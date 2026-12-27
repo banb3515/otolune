@@ -47,6 +47,7 @@
 - **Duplicate cleanup.** The playlist editor finds songs added more than once and keeps one copy of those you choose.
 - **Select several songs.** Add, move, or remove many songs at once.
 - **New release alerts.** Checks once a day and notifies you when artists you choose release an album or single.
+- **Find a song by voice.** Say a title in Japanese or your own language. If the song is in your library, it starts playing.
 - **Pick up where you left off.** Each playlist and album remembers the last song and position you heard.
 - **Word-by-word reading.** Tap a title on the player screen to see how each word is read.
 - **Sleep timer.** Pauses the music after 5 minutes to 2 hours, a time you set, or when the current song ends, with an optional fade-out.

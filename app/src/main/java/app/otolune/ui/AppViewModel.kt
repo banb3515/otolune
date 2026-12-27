@@ -3,6 +3,7 @@ package app.otolune.ui
 import android.app.Application
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -406,6 +407,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 말한 곡이 보관함에 확실히 있으면 바로 틀고, 아니면 닮은 곡을 보여 준다. heard 는 받아쓰기의 후보들이다. */
+    fun searchByVoice(heard: List<String>) {
+        val text = heard.firstOrNull { it.isNotBlank() } ?: return
+        search(text)
+        searchHistory.add(text)
+        matchJob?.cancel()
+        matchJob = viewModelScope.launch {
+            // 보관함을 읽는 중이라 늦게 찾았으면, 화면을 보고 있을 때 갑자기 틀지 않는다.
+            val latest = SystemClock.elapsedRealtime() + VOICE_PLAY_WINDOW_MS
+            var isDecided = false
+            // 곡이 늘 때마다 처음부터 다시 찾으면 큰 보관함에서는 끝나지 않아, 찾던 것을 마치고 다시 찾는다.
+            libraryIndex.size.collect {
+                val found = libraryIndex.hear(heard, MAX_MATCHES)
+                libraryMatches = found.map { it.track }
+                val best = found.firstOrNull { it.isSure }?.track
+                if (isDecided || best == null || SystemClock.elapsedRealtime() > latest) return@collect
+                isDecided = true
+                playback.announce(Message(R.string.voice_playing, best.name))
+                play(listOf(best), 0)
+            }
+        }
+    }
+
+    fun warnNoVoice() = playback.announce(Message(R.string.voice_unavailable))
+
     fun resume(point: ResumePoint) = launch {
         var next: ResumePoint? = point
         while (next != null) {
@@ -534,6 +560,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         const val LIKED = "liked"
         const val SEARCH_DELAY_MS = 500L
         const val MAX_MATCHES = 8
+        const val VOICE_PLAY_WINDOW_MS = 5_000L
         const val MAX_SEARCH_RESULTS = 200
     }
 }
