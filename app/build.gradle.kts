@@ -27,8 +27,8 @@ android {
         applicationId = "app.otolune"
         minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         // Client ID 는 비밀값이 아니다(PKCE). 비워 두면 앱 화면에서 입력한다.
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${localProperties.getProperty("spotify.clientId", "")}\"")
     }
