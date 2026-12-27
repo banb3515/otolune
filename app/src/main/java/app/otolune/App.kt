@@ -3,16 +3,19 @@ package app.otolune
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import app.otolune.library.LibraryIndex
 import app.otolune.library.LibraryOptions
 import app.otolune.playback.NotificationPlayer
 import app.otolune.playback.PhoneSession
 import app.otolune.playback.PlaybackRepository
 import app.otolune.playback.SleepTimer
+import app.otolune.playback.SpotifyWaker
 import app.otolune.reading.JapaneseReader
 import app.otolune.reading.PronunciationStore
 import app.otolune.reading.ReadingScript
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
+import app.otolune.update.UpdateChecker
 import app.otolune.widget.WidgetUpdater
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +35,7 @@ class App : Application() {
         graph.widgetUpdater.start()
         graph.notificationPlayer.start()
         graph.sleepTimer.start()
+        publishShortcuts(this)
     }
 
     /** 앱 언어가 바뀌면 화면은 시스템이 다시 그리지만, 위젯과 알림은 직접 고쳐야 한다. */
@@ -42,6 +46,7 @@ class App : Application() {
         graph.pronunciation.refreshScript()
         graph.notificationPlayer.onLanguageChanged()
         graph.widgetUpdater.onLanguageChanged()
+        publishShortcuts(this)
     }
 
     companion object {
@@ -65,13 +70,16 @@ class AppGraph(private val context: Context) {
     )
     val api = SpotifyApi(auth, http, BuildConfig.SPOTIFY_API_URL)
     val phoneSession = PhoneSession(context)
-    val playback = PlaybackRepository(scope, phoneSession, api, auth)
+    private val waker = SpotifyWaker(context, phoneSession)
+    val playback = PlaybackRepository(scope, phoneSession, api, auth, waker)
     val pronunciation = PronunciationStore(JapaneseReader(), settings("reading_edits"), settings("reading")) {
         if (Locale.getDefault().language == Locale.KOREAN.language) ReadingScript.HANGUL else ReadingScript.ROMAJI
     }
-    val sleepTimer = SleepTimer(context, settings("sleep_timer"))
+    val libraryIndex = LibraryIndex(pronunciation)
+    val sleepTimer = SleepTimer(context, settings("sleep_timer"), scope, playback)
     val library = LibraryOptions(settings("library"))
     val notificationPlayer =
-        NotificationPlayer(context, scope, phoneSession, playback, pronunciation, settings("notification_player"))
+        NotificationPlayer(context, scope, phoneSession, playback, pronunciation, settings("notification_player"), waker)
+    val updates = UpdateChecker(http, settings("updates"), BuildConfig.VERSION_NAME)
     val widgetUpdater = WidgetUpdater(context, scope, playback, pronunciation, auth, api, settings("widget"))
 }

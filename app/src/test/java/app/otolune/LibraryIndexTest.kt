@@ -1,0 +1,88 @@
+package app.otolune
+
+import app.otolune.library.LibraryIndex
+import app.otolune.library.TrackSource
+import app.otolune.library.searchKey
+import app.otolune.reading.JapaneseReader
+import app.otolune.reading.PronunciationStore
+import app.otolune.reading.ReadingBackup
+import app.otolune.reading.ReadingScript
+import app.otolune.spotify.Artist
+import app.otolune.spotify.Page
+import app.otolune.spotify.Track
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class LibraryIndexTest {
+    private val store = PronunciationStore(JapaneseReader(), MemorySettings(), MemorySettings()) { ReadingScript.HANGUL }
+    private val index = LibraryIndex(store, pageGapMs = 0)
+
+    private fun track(id: String, name: String, artist: String = "가수") =
+        Track(uri = "spotify:track:$id", name = name, artists = listOf(Artist(artist)))
+
+    private val heaven = track("1", "天国", "Mrs. GREEN APPLE")
+    private val night = track("2", "夜に駆ける", "YOASOBI")
+    private val tokyo = track("3", "Hello", "東京事変")
+
+    private fun source(vararg tracks: Track) = TrackSource("liked") { offset ->
+        Page(listOfNotNull(tracks.getOrNull(offset)), if (offset + 1 < tracks.size) "next" else null, tracks.size)
+    }
+
+    private suspend fun find(query: String) = index.find(query, 10).map { it.name }
+
+    @Test
+    fun `한글이나 로마자 발음으로 곡을 찾는다`() = runBlocking {
+        index.load(listOf(source(heaven, night, tokyo)))
+        assertEquals(3, index.size.value)
+        listOf("텐고쿠", "텐고", "tengoku", "TENGOKU", "天国").forEach { assertEquals(it, listOf("天国"), find(it)) }
+        listOf("요루니카케루", "요루니 까케루", "yoru ni kakeru").forEach { assertEquals(it, listOf("夜に駆ける"), find(it)) }
+        assertEquals(listOf("Hello"), find("도쿄지헨"))
+        assertEquals(emptyList<String>(), find("없는 노래"))
+        assertEquals(emptyList<String>(), find(" "))
+    }
+
+    @Test
+    fun `고친 발음으로도 찾는다`() = runBlocking {
+        index.load(listOf(source(heaven)))
+        store.edit("天国", "헤븐")
+        assertEquals(listOf("天国"), find("헤븐"))
+    }
+
+    @Test
+    fun `실패한 곳은 다음에 다시 읽고 끝난 곳은 다시 읽지 않는다`() = runBlocking {
+        var calls = 0
+        val flaky = TrackSource("a") {
+            calls++
+            if (calls == 1) throw java.io.IOException("끊김")
+            Page(listOf(heaven), null, 1)
+        }
+        index.load(listOf(flaky))
+        assertEquals(0, index.size.value)
+        repeat(2) { index.load(listOf(flaky)) }
+        assertEquals(1, index.size.value)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `장음과 띄어쓰기 차이는 무시한다`() {
+        assertEquals(searchKey("Tokyo"), searchKey("Tōkyō"))
+        assertEquals(searchKey("tokyo"), searchKey("Tou kyou"))
+    }
+
+    @Test
+    fun `고친 발음을 파일로 옮기면 그대로 돌아온다`() = runBlocking {
+        store.edit("天国", "헤븐")
+        val other = PronunciationStore(JapaneseReader(), MemorySettings(), MemorySettings()) { ReadingScript.HANGUL }
+        other.restore(ReadingBackup.decode(ReadingBackup.encode(store.edits())))
+        assertEquals("헤븐", other.reading("天国"))
+    }
+
+    @Test
+    fun `다른 파일이면 불러오지 않는다`() {
+        listOf("", "아무 글", "{}", """{"readings":{"a":"b"}}""", """{"app":"other","readings":{}}""").forEach {
+            assertThrows(it, UserException::class.java) { ReadingBackup.decode(it) }
+        }
+    }
+}

@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.LocaleList
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -58,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.otolune.R
 import app.otolune.playback.SpotifySessionListener
+import app.otolune.reading.ReadingBackup
 import app.otolune.reading.ReadingScript
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.widget.PlayerWidgetReceiver
@@ -89,6 +92,7 @@ fun SettingsScreen(model: AppViewModel, isFirstRun: Boolean, onLogin: () -> Unit
         NotificationSection(model)
         SessionSection(model)
         WidgetSection()
+        VersionSection(model, onOpenWeb)
     }
 }
 
@@ -241,6 +245,30 @@ private fun ReadingSection(model: AppViewModel) {
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
         }
+        BackupButtons(model)
+    }
+}
+
+/** 직접 고친 발음을 파일로 옮긴다. */
+@Composable
+private fun BackupButtons(model: AppViewModel) {
+    val revision by model.pronunciation.revision.collectAsState()
+    val count = remember(revision) { model.pronunciation.edits().size }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ReadingBackup.MIME_TYPE)) { file ->
+        file?.let(model::exportReadings)
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
+        file?.let(model::importReadings)
+    }
+    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SecondaryText(stringResource(R.string.backup_description, count), maxLines = 2)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { export.launch(ReadingBackup.FILE_NAME) }, enabled = count > 0) {
+                Text(stringResource(R.string.backup_export))
+            }
+            // 파일 앱마다 JSON 의 종류를 다르게 알려 주어 모든 파일을 보여 준다.
+            OutlinedButton(onClick = { import.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.backup_import)) }
+        }
     }
 }
 
@@ -307,5 +335,20 @@ private fun WidgetSection() {
                     .requestPinAppWidget(ComponentName(context, PlayerWidgetReceiver::class.java), null, null)
             },
         ) { Text(stringResource(R.string.widget_add)) }
+    }
+}
+
+@Composable
+private fun VersionSection(model: AppViewModel, onOpenWeb: (String) -> Unit) {
+    val release by model.updates.available.collectAsState()
+    val found = release
+    val current = stringResource(R.string.version_current, model.updates.currentVersion)
+    val description = if (found == null) current else "$current\n${stringResource(R.string.update_available, found.version)}"
+    Section(stringResource(R.string.version_title), description) {
+        if (found == null) {
+            OutlinedButton(onClick = model::checkForUpdate) { Text(stringResource(R.string.update_check)) }
+        } else {
+            Button(onClick = { onOpenWeb(found.url) }) { Text(stringResource(R.string.update_open)) }
+        }
     }
 }

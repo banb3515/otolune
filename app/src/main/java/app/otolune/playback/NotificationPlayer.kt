@@ -40,10 +40,10 @@ class NotificationPlayer(
     private val playback: PlaybackRepository,
     private val pronunciation: PronunciationStore,
     private val options: Settings,
+    private val waker: SpotifyWaker,
 ) {
     private data class Shown(val track: NowPlaying, val title: String, val isLiked: Boolean?)
 
-    private val waker = SpotifyWaker(context, phone)
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val _isEnabled = MutableStateFlow(options[ENABLED] != OFF)
     private var session: MediaSession? = null

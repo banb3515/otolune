@@ -3,6 +3,7 @@ package app.otolune
 import app.otolune.playback.NowPlaying
 import app.otolune.playback.Source
 import app.otolune.spotify.NotLoggedInException
+import app.otolune.spotify.PlaylistSnapshot
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.spotify.SpotifyException
@@ -21,9 +22,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-class MemorySettings : Settings {
+class MemorySettings : ListedSettings {
     private val values = mutableMapOf<String, String>()
     override fun get(key: String) = values[key]
+    override fun all() = values.toMap()
     override fun put(values: Map<String, String?>) =
         values.forEach { (key, value) -> if (value == null) this.values.remove(key) else this.values[key] = value }
 }
@@ -190,6 +192,71 @@ class SpotifyTest {
         reply(200, "<html>와이파이 로그인</html>")
         assertThrows(IOException::class.java) { runBlocking { auth.finishLogin("code", state, null) } }
         assertFalse(auth.isLoggedIn.value)
+    }
+
+    @Test
+    fun `재생목록에 넣을 곡은 주소로 보낸다`() = runBlocking {
+        login()
+        reply(204)
+        api.addToQueue("spotify:track:a", "pc")
+        server.takeRequest().run {
+            assertEquals("POST", method)
+            assertEquals("/v1/me/player/queue?uri=spotify%3Atrack%3Aa&device_id=pc", target)
+        }
+    }
+
+    @Test
+    fun `플레이리스트에 넣고 빼고 옮긴다`() = runBlocking {
+        login()
+        repeat(4) { reply(200, """{"snapshot_id":"s"}""") }
+        api.addToPlaylist("p", List(150) { "spotify:track:$it" })
+        api.removeFromPlaylist("p", "spotify:track:a")
+        api.movePlaylistItem("p", from = 0, to = 2)
+        repeat(2) { assertEquals("POST", server.takeRequest().method) }
+        server.takeRequest().run {
+            assertEquals("DELETE", method)
+            assertEquals("/v1/playlists/p/items", target)
+            assertEquals("""{"items":[{"uri":"spotify:track:a"}]}""", body!!.utf8())
+        }
+        // Spotify 는 옮기기 전의 자리를 기준으로 「이 앞에 넣기」를 받는다.
+        assertEquals("""{"range_start":0,"insert_before":3}""", server.takeRequest().body!!.utf8())
+    }
+
+    @Test
+    fun `앞으로 옮길 때는 목표 자리를 그대로 보낸다`() = runBlocking {
+        login()
+        reply(200, """{"snapshot_id":"s"}""")
+        assertEquals("s", api.movePlaylistItem("p", from = 5, to = 1, PlaylistSnapshot("old")).id)
+        assertEquals("""{"range_start":5,"insert_before":1,"snapshot_id":"old"}""", server.takeRequest().body!!.utf8())
+    }
+
+    @Test
+    fun `새 플레이리스트는 비공개로 만든다`() = runBlocking {
+        login()
+        reply(201, """{"id":"new","uri":"spotify:playlist:new","name":"밤","owner":{"id":"me"}}""")
+        assertEquals("me", api.createPlaylist("밤").owner?.id)
+        server.takeRequest().run {
+            assertEquals("/v1/me/playlists", target)
+            assertEquals("""{"name":"밤","public":false}""", body!!.utf8())
+        }
+    }
+
+    @Test
+    fun `아티스트의 앨범은 한 번에 10장까지 묻는다`() = runBlocking {
+        login()
+        reply(200, """{"items":[{"id":"x","name":"앨범","release_date":"2024-05-01","album_type":"single"}],"total":1}""")
+        val album = api.artistAlbums("a", 0).items.single()!!
+        assertEquals("2024", album.year)
+        assertEquals("/v1/artists/a/albums?include_groups=album%2Csingle&limit=10&offset=0", server.takeRequest().target)
+    }
+
+    @Test
+    fun `플레이리스트 편집 권한은 받은 권한을 보고 안다`() = runBlocking {
+        login()
+        assertFalse(auth.canEditPlaylists)
+        reply(200, """{"access_token":"b","expires_in":3600,"refresh_token":"r","scope":"user-top-read playlist-modify-public playlist-modify-private"}""")
+        auth.finishLogin("code", auth.beginLogin().state, null)
+        assertTrue(auth.canEditPlaylists)
     }
 
     private fun playing(source: Source, title: String, isPlaying: Boolean, at: Long) =

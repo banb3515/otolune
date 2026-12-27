@@ -84,6 +84,7 @@ fun AppShell(
             CompactLayout(model, isLoggedIn, track, cover, onLogin, onOpenWeb, onOpenSpotify)
         }
         val lift = if (maxWidth >= WIDE_LAYOUT || model.isPlayerOpen) 0.dp else TAB_BAR_HEIGHT + MINI_PLAYER_HEIGHT
+        TrackMenus(model, onLogin)
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = lift))
     } }
     LanguageFadeOverlay(languageFade)
@@ -145,8 +146,7 @@ private fun pageOf(model: AppViewModel, isLoggedIn: Boolean): PageTarget {
     val detail = model.detail
     return when {
         !isLoggedIn -> PageTarget("login", 0, model.tab, null)
-        detail is Detail.Settings -> PageTarget("settings", 1, model.tab, detail)
-        detail is Detail.Collection -> PageTarget("collection-${detail.playlist?.id}", 1, model.tab, detail)
+        detail != null -> PageTarget(detail.key, model.depth, model.tab, detail)
         else -> PageTarget("tab-${model.tab}", 0, model.tab, null)
     }
 }
@@ -168,15 +168,19 @@ fun MainPane(
         label = "page",
     ) { page ->
         saved.SaveableStateProvider(page.key) {
-            // 플레이리스트 화면은 배경색을 상태 표시줄 뒤까지 칠하려고 여백을 직접 둔다.
-            val inset = if (page.detail is Detail.Collection) Modifier else Modifier.statusBarsPadding()
+            // 표지 색을 상태 표시줄 뒤까지 칠하는 화면은 여백을 직접 둔다.
+            val isTinted = page.detail is Detail.Collection || page.detail is Detail.AlbumPage || page.detail is Detail.ArtistPage
+            val inset = if (isTinted) Modifier else Modifier.statusBarsPadding()
             Box(Modifier.fillMaxSize().then(inset)) {
                 when {
                     page.key == "login" -> SettingsScreen(model, isFirstRun = true, onLogin = onLogin, onOpenWeb = onOpenWeb)
                     page.detail is Detail.Settings ->
                         SettingsScreen(model, isFirstRun = false, onLogin = onLogin, onOpenWeb = onOpenWeb)
-                    page.detail is Detail.Collection -> CollectionScreen(model, page.detail.playlist, page.detail.tracks)
-                    page.tab == Tab.HOME -> HomeScreen(model)
+                    page.detail is Detail.Collection -> CollectionScreen(model, page.detail)
+                    page.detail is Detail.AlbumPage -> AlbumScreen(model, page.detail)
+                    page.detail is Detail.ArtistPage -> ArtistScreen(model, page.detail)
+                    page.detail is Detail.PlaylistEdit -> PlaylistEditScreen(model, page.detail)
+                    page.tab == Tab.HOME -> HomeScreen(model, onOpenWeb)
                     page.tab == Tab.SEARCH -> SearchScreen(model)
                     else -> LibraryScreen(model)
                 }

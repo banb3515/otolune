@@ -10,10 +10,23 @@ data class Page<T>(val items: List<T?> = emptyList(), val next: String? = null, 
 data class Image(val url: String, val width: Int? = null)
 
 @Serializable
-data class Artist(val name: String = "")
+data class Artist(val name: String = "", val id: String? = null, val uri: String? = null, val images: List<Image>? = null)
 
 @Serializable
-data class Album(val name: String = "", val images: List<Image>? = null)
+data class Album(
+    val name: String = "",
+    val images: List<Image>? = null,
+    val id: String? = null,
+    val uri: String? = null,
+    val artists: List<Artist> = emptyList(),
+    @SerialName("release_date") val releaseDate: String? = null,
+    @SerialName("album_type") val type: String? = null,
+) {
+    val year: String? get() = releaseDate?.take(YEAR_LENGTH)?.takeIf { it.length == YEAR_LENGTH }
+    val cover: String? get() = images?.firstOrNull()?.url
+}
+
+private const val YEAR_LENGTH = 4
 
 @Serializable
 data class Track(
@@ -45,7 +58,10 @@ data class PlaylistEntry(val item: Track? = null, val track: Track? = null) {
 }
 
 @Serializable
-data class PlaylistOwner(@SerialName("display_name") val displayName: String? = null)
+data class PlaylistOwner(@SerialName("display_name") val displayName: String? = null, val id: String? = null)
+
+@Serializable
+data class Profile(val id: String = "")
 
 @Serializable
 data class PlaylistSize(val total: Int = 0)
@@ -59,6 +75,7 @@ data class Playlist(
     val owner: PlaylistOwner? = null,
     val items: PlaylistSize? = null,
     val tracks: PlaylistSize? = null,
+    @SerialName("collaborative") val isCollaborative: Boolean = false,
 ) {
     val cover: String? get() = images?.firstOrNull()?.url
     val trackCount: Int? get() = (items ?: tracks)?.total
@@ -74,6 +91,8 @@ data class Device(
     val type: String = "",
     @SerialName("is_active") val isActive: Boolean = false,
     @SerialName("is_restricted") val isRestricted: Boolean = false,
+    @SerialName("volume_percent") val volumePercent: Int? = null,
+    @SerialName("supports_volume") val supportsVolume: Boolean = false,
 )
 
 @Serializable
@@ -102,6 +121,7 @@ data class TokenResponse(
     @SerialName("access_token") val accessToken: String,
     @SerialName("expires_in") val expiresInSeconds: Long,
     @SerialName("refresh_token") val refreshToken: String? = null,
+    val scope: String? = null,
 )
 
 @Serializable
@@ -109,3 +129,7 @@ data class ErrorBody(val status: Int = 0, val message: String = "", val reason: 
 
 @Serializable
 data class ErrorResponse(val error: ErrorBody = ErrorBody())
+
+/** 플레이리스트의 판. 다른 곳에서 고친 뒤에도 내가 본 순서를 기준으로 바꾸게 해 준다. */
+@Serializable
+data class PlaylistSnapshot(@SerialName("snapshot_id") val id: String? = null)

@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,10 +28,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.otolune.Message
 import app.otolune.R
+import app.otolune.playback.NowPlaying
+import app.otolune.playback.SleepState
 import app.otolune.playback.SleepTimer
 import app.otolune.text
 import java.util.Date
@@ -39,10 +44,10 @@ private val PRESETS = listOf(5, 10, 30, 60, 120)
 private const val DEFAULT_MINUTES = 45
 private val CHIP = RoundedCornerShape(16.dp)
 
-/** 남은 시간(ms). 타이머가 꺼져 있으면 null 이다. */
+/** 남은 시간(ms). 타이머가 꺼져 있거나 멈출 시각을 아직 모르면 null 이다. */
 @Composable
-fun rememberTimerLeft(timer: SleepTimer): Long? {
-    val endsAt by timer.endsAt.collectAsState()
+private fun rememberTimerLeft(state: SleepState?): Long? {
+    val endsAt = state?.stopsAt
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(endsAt) {
         while (endsAt != null) {
@@ -51,6 +56,17 @@ fun rememberTimerLeft(timer: SleepTimer): Long? {
         }
     }
     return endsAt?.let { (it - now).coerceAtLeast(0) }
+}
+
+/** 재생 화면의 타이머 단추에 보일 말. 꺼져 있으면 null 이다. */
+@Composable
+fun timerLabel(timer: SleepTimer): String? {
+    val state by timer.state.collectAsState()
+    val left = rememberTimerLeft(state)
+    return when {
+        state?.endsWithTrack == true -> stringResource(R.string.timer_track_short)
+        else -> left?.let { shortDuration(it).text() }
+    }
 }
 
 /** 단추에 넣는 짧은 표시. 1분 아래로는 초를 보여 준다. */
@@ -67,24 +83,31 @@ fun minutesText(minutes: Int): Message = when {
 }
 
 @Composable
-fun TimerSheet(timer: SleepTimer, onDone: () -> Unit) = Column(
+fun TimerSheet(timer: SleepTimer, track: NowPlaying, onDone: () -> Unit) = Column(
     Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
 ) {
-    val endsAt by timer.endsAt.collectAsState()
-    val left = rememberTimerLeft(timer)
+    val state by timer.state.collectAsState()
+    val fadesOut by timer.fadesOut.collectAsState()
+    val left = rememberTimerLeft(state)
     var isCustom by remember { mutableStateOf(false) }
     fun start(minutes: Int) {
         timer.set(minutes)
         onDone()
     }
     Text(stringResource(R.string.timer_title), style = MaterialTheme.typography.titleLarge)
-    val end = endsAt
-    if (end != null && left != null) {
+    val armed = state
+    if (armed != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.timer_left, shortDuration(left).text()), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                SecondaryText(stringResource(R.string.timer_ends, DateFormat.getTimeFormat(LocalContext.current).format(Date(end))))
+                val title = when {
+                    armed.endsWithTrack -> stringResource(R.string.timer_track_on)
+                    else -> stringResource(R.string.timer_left, shortDuration(left ?: 0).text())
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                armed.stopsAt?.let {
+                    SecondaryText(stringResource(R.string.timer_ends, DateFormat.getTimeFormat(LocalContext.current).format(Date(it))))
+                }
             }
             TextButton(onClick = { timer.cancel(); onDone() }) { Text(stringResource(R.string.timer_cancel)) }
         }
@@ -92,24 +115,45 @@ fun TimerSheet(timer: SleepTimer, onDone: () -> Unit) = Column(
         SecondaryText(stringResource(R.string.timer_description), maxLines = 2)
     }
     AnimatedContent(isCustom, label = "timer") { isEditing ->
-        if (isEditing) CustomTime(::start) else Presets(::start) { isCustom = true }
+        if (isEditing) {
+            CustomTime(::start)
+        } else {
+            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Chip(stringResource(R.string.timer_track), Modifier.fillMaxWidth()) {
+                    timer.stopAfter(track)
+                    onDone()
+                }
+                Presets(::start) { isCustom = true }
+            }
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().toggleable(fadesOut, role = Role.Switch, onValueChange = timer::setFadesOut).padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(stringResource(R.string.timer_fade))
+            SecondaryText(stringResource(R.string.timer_fade_description), maxLines = 2)
+        }
+        Switch(checked = fadesOut, onCheckedChange = null)
     }
 }
 
 @Composable
+private fun Chip(label: String, modifier: Modifier, onClick: () -> Unit) = Text(
+    label,
+    modifier.pressable(CHIP, onClick = onClick).frost(CHIP).padding(vertical = 18.dp),
+    style = MaterialTheme.typography.titleMedium,
+    textAlign = TextAlign.Center,
+)
+
+@Composable
 private fun Presets(onStart: (Int) -> Unit, onCustom: () -> Unit) =
-    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val chips = PRESETS.map { minutesText(it).text() to { onStart(it) } } + (stringResource(R.string.timer_custom) to onCustom)
         chips.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (label, onClick) ->
-                    Text(
-                        label,
-                        Modifier.weight(1f).pressable(CHIP, onClick = onClick).frost(CHIP).padding(vertical = 18.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                row.forEach { (label, onClick) -> Chip(label, Modifier.weight(1f), onClick) }
             }
         }
     }

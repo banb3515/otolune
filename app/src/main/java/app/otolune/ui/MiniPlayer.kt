@@ -84,5 +84,5 @@ private fun MiniTitles(title: String, artist: String, modifier: Modifier = Modif
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
     )
-    SecondaryText(artist)
+    SecondaryText(artistsWithReading(artist))
 }

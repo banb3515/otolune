@@ -22,6 +22,9 @@ data class NowPlaying(
     val repeat: String? = null,
     val deviceName: String? = null,
     val deviceType: String? = null,
+    val deviceId: String? = null,
+    /** 음량을 바꿀 수 있는 기기일 때만 있다. */
+    val deviceVolume: Int? = null,
 ) {
     fun positionAt(now: Long): Long {
         val elapsed = if (isPlaying) (now - measuredAt).coerceAtLeast(0) else 0
@@ -64,6 +67,8 @@ data class NowPlaying(
                 repeat = response.repeat,
                 deviceName = response.device?.name,
                 deviceType = response.device?.type,
+                deviceId = response.device?.id,
+                deviceVolume = response.device?.volumePercent?.takeIf { response.device.supportsVolume },
             )
         }
 

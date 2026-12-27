@@ -55,6 +55,57 @@ class SpotifyApi(
             "/search", "q" to query, "type" to "track", "limit" to SEARCH_PAGE_SIZE, "offset" to offset,
         )?.tracks ?: Page()
 
+    suspend fun profile(): Profile = get("/me") ?: Profile()
+
+    suspend fun track(id: String): Track? = get("/tracks/$id")
+
+    /** 곡마다 앨범 정보가 빠져 온다. */
+    suspend fun albumTracks(albumId: String, offset: Int): Page<Track> =
+        get("/albums/$albumId/tracks", "limit" to PAGE_SIZE, "offset" to offset) ?: Page()
+
+    suspend fun artist(id: String): Artist? = get("/artists/$id")
+
+    suspend fun artistAlbums(artistId: String, offset: Int): Page<Album> = get(
+        "/artists/$artistId/albums",
+        "include_groups" to "album,single", "limit" to ARTIST_ALBUMS_PAGE_SIZE, "offset" to offset,
+    ) ?: Page()
+
+    suspend fun createPlaylist(name: String): Playlist {
+        val body = buildJsonObject {
+            put("name", name)
+            put("public", false)
+        }
+        return decode(send("POST", "/me/playlists", body = body))
+    }
+
+    /** 플레이리스트 맨 끝에 넣는다. */
+    suspend fun addToPlaylist(playlistId: String, uris: List<String>) = uris.chunked(MAX_PLAYLIST_URIS).forEach { chunk ->
+        send(
+            "POST",
+            "/playlists/$playlistId/items",
+            body = buildJsonObject { putJsonArray("uris") { chunk.forEach { add(it) } } },
+        )
+    }
+
+    /** 자리를 지정할 수 없어, 같은 곡이 여러 번 들어 있으면 모두 빠진다. */
+    suspend fun removeFromPlaylist(playlistId: String, uri: String): PlaylistSnapshot {
+        val body = buildJsonObject { putJsonArray("items") { add(buildJsonObject { put("uri", uri) }) } }
+        return decode(send("DELETE", "/playlists/$playlistId/items", body = body))
+    }
+
+    suspend fun playlistSnapshot(playlistId: String): PlaylistSnapshot =
+        get("/playlists/$playlistId", "fields" to "snapshot_id") ?: PlaylistSnapshot()
+
+    /** from 자리의 곡을 옮겨 to 자리에 오게 한다. 자리는 snapshot 판에서 센 것이다. */
+    suspend fun movePlaylistItem(playlistId: String, from: Int, to: Int, snapshot: PlaylistSnapshot = PlaylistSnapshot()): PlaylistSnapshot {
+        val body = buildJsonObject {
+            put("range_start", from)
+            put("insert_before", if (to > from) to + 1 else to)
+            if (snapshot.id != null) put("snapshot_id", snapshot.id)
+        }
+        return decode(send("PUT", "/playlists/$playlistId/items", body = body))
+    }
+
     /** 곡마다 좋아요 여부. 한 번에 40곡까지만 물을 수 있어 나눠 보낸다. */
     suspend fun areLiked(uris: List<String>): Map<String, Boolean> =
         uris.distinct().chunked(MAX_LIBRARY_URIS).flatMap { chunk ->
@@ -109,6 +160,15 @@ class SpotifyApi(
         send("PUT", "/me/player/seek", "position_ms" to positionMs)
     }
 
+    /** 지금 곡 바로 다음에 재생될 자리에 넣는다. */
+    suspend fun addToQueue(uri: String, deviceId: String? = null) {
+        send("POST", "/me/player/queue", "uri" to uri, "device_id" to deviceId)
+    }
+
+    suspend fun setVolume(percent: Int, deviceId: String? = null) {
+        send("PUT", "/me/player/volume", "volume_percent" to percent.coerceIn(0, 100), "device_id" to deviceId)
+    }
+
     suspend fun setShuffle(enabled: Boolean) {
         send("PUT", "/me/player/shuffle", "state" to enabled)
     }
@@ -126,12 +186,13 @@ class SpotifyApi(
     }
 
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, Any?>): T? {
-        val body = send("GET", path, *query).ifBlank { return null }
-        return try {
-            SpotifyJson.decodeFromString<T>(body)
-        } catch (e: SerializationException) {
-            throw UserException(Message(R.string.error_response), e)
-        }
+        return decode(send("GET", path, *query).ifBlank { return null })
+    }
+
+    private inline fun <reified T> decode(body: String): T = try {
+        SpotifyJson.decodeFromString<T>(body)
+    } catch (e: SerializationException) {
+        throw UserException(Message(R.string.error_response), e)
     }
 
     private suspend fun send(
@@ -201,6 +262,8 @@ class SpotifyApi(
         private const val DEFAULT_RETRY_SECONDS = 5L
         private const val MAX_LIBRARY_URIS = 40
         private const val MAX_PLAY_URIS = 100
+        private const val MAX_PLAYLIST_URIS = 100
+        private const val ARTIST_ALBUMS_PAGE_SIZE = 10
         private val JSON_TYPE = "application/json".toMediaType()
     }
 }

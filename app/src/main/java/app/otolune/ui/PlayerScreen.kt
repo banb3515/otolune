@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -66,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -73,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import app.otolune.R
 import app.otolune.playback.NowPlaying
+import app.otolune.spotify.Device
 import app.otolune.text
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -154,9 +158,16 @@ private fun PlayerContent(
     val showsReading by model.pronunciation.isEnabled.collectAsState()
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onCollapse != null) ActionIcon(R.drawable.ic_collapse, stringResource(R.string.collapse), iconSize = 30.dp, onClick = onCollapse)
-        SecondaryText(track.album, Modifier.weight(1f).padding(horizontal = 8.dp))
-        if (showsReading) ActionIcon(R.drawable.ic_edit, stringResource(R.string.edit_reading), iconSize = 20.dp, onClick = { isEditing = true })
+        SecondaryText(titleWithReading(track.album), Modifier.weight(1f).padding(horizontal = 8.dp))
+        val menuTrack = remember(track.uri) { track.asTrack() }
+        // 휴대폰 세션이 곡 주소를 주지 않으면 메뉴로 할 수 있는 일이 발음 고치기뿐이다.
+        if (menuTrack == null && showsReading) {
+            ActionIcon(R.drawable.ic_edit, stringResource(R.string.edit_reading), iconSize = 20.dp, onClick = { isEditing = true })
+        }
         ActionIcon(R.drawable.ic_open, stringResource(R.string.open_in_spotify), iconSize = 20.dp, onClick = { onOpenSpotify(track.uri) })
+        if (menuTrack != null) {
+            ActionIcon(R.drawable.ic_more, stringResource(R.string.more_options), onClick = { model.menu = TrackMenu(menuTrack) })
+        }
     }
     // 멈추면 표지가 물러나 재생 여부가 한눈에 보인다.
     val scale by animateFloatAsState(
@@ -204,7 +215,7 @@ private fun TitleLines(title: String, artist: String) = Column(Modifier.animateC
         )
     }
     Text(
-        artist,
+        artistsWithReading(artist),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         maxLines = 1,
@@ -321,13 +332,13 @@ private fun PlayerFooter(model: AppViewModel, track: NowPlaying) = Row(
 ) {
     val isLoggedIn by model.auth.isLoggedIn.collectAsState()
     var sheet by remember { mutableStateOf<Sheet?>(null) }
-    val timerLeft = rememberTimerLeft(model.sleepTimer)
+    val timer = timerLabel(model.sleepTimer)
     if (isLoggedIn) {
         Box(Modifier.weight(1f)) {
             FooterButton(deviceIcon(track.deviceType), track.deviceName ?: stringResource(R.string.device)) { sheet = Sheet.DEVICES }
         }
     }
-    FooterButton(R.drawable.ic_timer, timerLeft?.let { shortDuration(it).text() } ?: stringResource(R.string.timer), isOn = timerLeft != null) { sheet = Sheet.TIMER }
+    FooterButton(R.drawable.ic_timer, timer ?: stringResource(R.string.timer), isOn = timer != null) { sheet = Sheet.TIMER }
     if (isLoggedIn) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             FooterButton(R.drawable.ic_list, stringResource(R.string.up_next)) { sheet = Sheet.QUEUE }
@@ -336,7 +347,7 @@ private fun PlayerFooter(model: AppViewModel, track: NowPlaying) = Row(
     sheet?.let { open ->
         GlassSheet(onDismiss = { sheet = null }) {
             when (open) {
-                Sheet.TIMER -> TimerSheet(model.sleepTimer) { sheet = null }
+                Sheet.TIMER -> TimerSheet(model.sleepTimer, track) { sheet = null }
                 Sheet.DEVICES -> DeviceSheet(model) { sheet = null }
                 Sheet.QUEUE -> QueueSheet(model)
             }
@@ -374,6 +385,27 @@ private fun DeviceSheet(model: AppViewModel, onDone: () -> Unit) = SheetList(
             if (device.isActive) SecondaryText(stringResource(R.string.device_active))
         }
     }
+    if (device.isActive && device.supportsVolume && !device.isRestricted) VolumeSlider(device) { model.setVolume(device, it) }
+}
+
+/** 재생 중인 기기의 음량. 손을 뗄 때 한 번만 보낸다. */
+@Composable
+private fun VolumeSlider(device: Device, onChange: (Int) -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    var percent by remember(device.id) { mutableFloatStateOf((device.volumePercent ?: 0).toFloat()) }
+    val label = stringResource(R.string.volume)
+    Icon(painterResource(R.drawable.ic_volume), contentDescription = null, Modifier.size(26.dp))
+    Slider(
+        value = percent,
+        onValueChange = { percent = it },
+        onValueChangeFinished = { onChange(percent.roundToInt()) },
+        valueRange = 0f..100f,
+        modifier = Modifier.weight(1f).semantics { contentDescription = label },
+    )
+    Text("${percent.roundToInt()}%", Modifier.width(44.dp), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End)
 }
 
 /** Spotify 는 노트북과 데스크톱을 모두 Computer 로 알려준다. 모르는 종류는 스피커로 보인다. */
@@ -403,7 +435,7 @@ private fun QueueSheet(model: AppViewModel) = SheetList(
         Cover(track.thumbnail, 44.dp)
         Column {
             Text(titleWithReading(track.name), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            SecondaryText(track.artistNames)
+            SecondaryText(artistsWithReading(track.artistNames))
         }
     }
 }

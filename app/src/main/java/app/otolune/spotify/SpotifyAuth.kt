@@ -57,6 +57,9 @@ class SpotifyAuth(
     val hasBuiltInClientId: Boolean get() = defaultClientId.isNotEmpty()
     val clientId: String get() = defaultClientId.ifEmpty { settings[CLIENT_ID].orEmpty() }
 
+    /** 예전 판에서 로그인했으면 플레이리스트를 고칠 권한이 없어 다시 연결해야 한다. */
+    val canEditPlaylists: Boolean get() = settings[GRANTED].orEmpty().split(" ").containsAll(EDIT_SCOPES)
+
     fun saveClientId(value: String) {
         require(isValidClientId(value)) { "Client ID는 영문과 숫자 32자입니다." }
         settings.put(mapOf(CLIENT_ID to value.trim()))
@@ -121,7 +124,7 @@ class SpotifyAuth(
     }
 
     fun logout() {
-        settings.put(listOf(ACCESS_TOKEN, REFRESH_TOKEN, EXPIRES_AT).associateWith { null })
+        settings.put(listOf(ACCESS_TOKEN, REFRESH_TOKEN, EXPIRES_AT, GRANTED).associateWith { null })
         _isLoggedIn.value = false
     }
 
@@ -131,6 +134,7 @@ class SpotifyAuth(
             put(EXPIRES_AT, (now() + response.expiresInSeconds * 1000).toString())
             // 갱신 응답에 새 refresh token 이 없으면 쓰던 것을 계속 쓴다.
             response.refreshToken?.let { put(REFRESH_TOKEN, it) }
+            response.scope?.let { put(GRANTED, it) }
         },
     )
 
@@ -157,13 +161,15 @@ class SpotifyAuth(
         private const val ACCESS_TOKEN = "access_token"
         private const val REFRESH_TOKEN = "refresh_token"
         private const val EXPIRES_AT = "expires_at"
+        private const val GRANTED = "granted_scopes"
         private const val VERIFIER = "pkce_verifier"
         private const val STATE = "login_state"
         private const val STARTED_AT = "login_started_at"
         private const val LOGIN_TIMEOUT_MS = 10 * 60_000L
         private const val EXPIRY_MARGIN_MS = 60_000L
         private const val TOKEN_BYTES = 48
-        private val SCOPES = listOf(
+        private val EDIT_SCOPES = listOf("playlist-modify-public", "playlist-modify-private")
+        private val SCOPES = EDIT_SCOPES + listOf(
             "playlist-read-private",
             "playlist-read-collaborative",
             "user-library-read",

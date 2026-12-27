@@ -1,5 +1,6 @@
 package app.otolune.reading
 
+import app.otolune.ListedSettings
 import app.otolune.Settings
 import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
@@ -13,7 +14,7 @@ import kotlinx.coroutines.withContext
 /** 제목의 발음을 찾는다. 사용자가 고친 값 → 예외 사전 → 자동 변환 순서다. */
 class PronunciationStore(
     private val reader: JapaneseReader,
-    private val edits: Settings,
+    private val edits: ListedSettings,
     private val options: Settings,
     /** 사용자가 고르지 않았을 때 쓸 글자. 앱 언어에 따라 달라진다. */
     private val defaultScript: () -> ReadingScript,
@@ -53,7 +54,14 @@ class PronunciationStore(
     /** 발음 표시를 껐거나 일본어 제목이 아니면 null 이다. */
     suspend fun reading(title: String): String? {
         if (!_isEnabled.value || !JapaneseReader.hasJapanese(title)) return null
-        val script = _script.value
+        return find(title, _script.value)
+    }
+
+    /** 찾기에 쓸 발음. 화면에 무엇을 보이든 한글과 로마자를 모두 준다. */
+    suspend fun allReadings(title: String): List<String> =
+        if (JapaneseReader.hasJapanese(title)) ReadingScript.entries.mapNotNull { find(title, it) } else emptyList()
+
+    private suspend fun find(title: String, script: ReadingScript): String? {
         edits[editKey(title, script)]?.let { return it }
         cache[script to title]?.let { return it.orElse(null) }
         return withContext(Dispatchers.Default) {
@@ -74,6 +82,15 @@ class PronunciationStore(
     fun edit(title: String, reading: String) {
         if (JapaneseReader.japanesePart(title).isEmpty()) return
         edits.put(mapOf(editKey(title, _script.value) to reading.trim().ifEmpty { null }))
+        _revision.update { it + 1 }
+    }
+
+    /** 직접 고친 발음 전부. */
+    fun edits(): Map<String, String> = edits.all()
+
+    /** 백업한 발음을 합친다. 같은 제목이면 백업한 쪽으로 바꾼다. */
+    fun restore(readings: Map<String, String>) {
+        edits.put(readings)
         _revision.update { it + 1 }
     }
 

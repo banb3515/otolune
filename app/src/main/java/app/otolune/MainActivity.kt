@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(transparent, transparent)
         // 삼성 제스처 막대 뒤에 반투명 판이 깔리지 않게 한다.
         window.isNavigationBarContrastEnforced = false
-        if (savedInstanceState == null) handleLogin(intent)
+        if (savedInstanceState == null) handle(intent)
         setContent {
             OtoluneTheme {
                 CompositionLocalProvider(LocalPronunciation provides model.pronunciation) { Root() }
@@ -58,7 +58,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleLogin(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        // 최근 앱 목록에서 다시 열 때는 바로가기를 누른 것이 아니다.
+        val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent.action == ACTION_PLAY_LIKED && !isFromHistory) model.playLiked() else handleLogin(intent)
     }
 
     override fun onResume() {
@@ -90,7 +96,7 @@ class MainActivity : ComponentActivity() {
                 val result = snackbar.showSnackbar(
                     notice.message.resolve(this@MainActivity),
                     actionLabel = getString(R.string.open_spotify).takeIf { notice.needsSpotify },
-                    duration = SnackbarDuration.Long,
+                    duration = if (notice.isBrief) SnackbarDuration.Short else SnackbarDuration.Long,
                 )
                 if (result == SnackbarResult.ActionPerformed) openSpotify(null)
             }

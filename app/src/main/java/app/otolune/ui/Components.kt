@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -45,26 +46,27 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.otolune.R
+import app.otolune.reading.PronunciationStore
+import app.otolune.spotify.Track
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.toBitmap
-import app.otolune.R
-import app.otolune.reading.PronunciationStore
-import app.otolune.spotify.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val TINT_SAMPLE_PX = 96
+private const val ARTIST_SEPARATOR = ", "
 
 val LocalPronunciation = staticCompositionLocalOf<PronunciationStore> { error("PronunciationStore 가 없습니다") }
 
@@ -93,6 +95,22 @@ fun titleWithReading(title: String): AnnotatedString {
             append(title)
             if (reading != null) {
                 withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Normal)) { append(" ($reading)") }
+            }
+        }
+    }
+}
+
+/** 쉼표로 이어진 가수 이름마다 발음을 붙인다. */
+@Composable
+fun artistsWithReading(names: String): AnnotatedString {
+    val readings = names.split(ARTIST_SEPARATOR).map { name -> key(name) { name to rememberReading(name) } }
+    val accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+    return remember(readings) {
+        buildAnnotatedString {
+            readings.forEachIndexed { index, (name, reading) ->
+                if (index > 0) append(ARTIST_SEPARATOR)
+                append(name)
+                if (reading != null) withStyle(SpanStyle(color = accent)) { append(" ($reading)") }
             }
         }
     }
@@ -162,7 +180,11 @@ fun ActionIcon(
 }
 
 @Composable
-fun SecondaryText(text: String, modifier: Modifier = Modifier, maxLines: Int = 1, onTextLayout: (TextLayoutResult) -> Unit = {}) = Text(
+fun SecondaryText(text: String, modifier: Modifier = Modifier, maxLines: Int = 1, onTextLayout: (TextLayoutResult) -> Unit = {}) =
+    SecondaryText(AnnotatedString(text), modifier, maxLines, onTextLayout)
+
+@Composable
+fun SecondaryText(text: AnnotatedString, modifier: Modifier = Modifier, maxLines: Int = 1, onTextLayout: (TextLayoutResult) -> Unit = {}) = Text(
     text,
     modifier,
     style = MaterialTheme.typography.bodyMedium,
@@ -189,7 +211,7 @@ fun TrackRow(
             pressedScale = 0.98f,
             enabled = !track.isLocal,
             onLongClick = onLongClick,
-            onLongClickLabel = stringResource(R.string.edit_reading),
+            onLongClickLabel = stringResource(R.string.more_options),
             onClick = onClick,
         )
         .padding(start = 20.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
@@ -217,7 +239,7 @@ fun TrackRow(
             onTextLayout = { titleEnd = it.textEnd },
         )
         SecondaryText(
-            if (track.isLocal) stringResource(R.string.local_file) else track.artistNames,
+            if (track.isLocal) AnnotatedString(stringResource(R.string.local_file)) else artistsWithReading(track.artistNames),
             onTextLayout = { artistEnd = it.textEnd },
         )
     }

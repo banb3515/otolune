@@ -11,7 +11,15 @@ interface Settings {
     fun put(values: Map<String, String?>)
 }
 
-class PreferenceSettings(private val preferences: SharedPreferences) : Settings {
+/** 무엇이 들어 있는지도 볼 수 있는 저장소. */
+interface ListedSettings : Settings {
+    fun all(): Map<String, String>
+}
+
+class PreferenceSettings(private val preferences: SharedPreferences) : ListedSettings {
+    override fun all(): Map<String, String> =
+        preferences.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
+
     override fun get(key: String): String? = preferences.getString(key, null)
 
     override fun put(values: Map<String, String?>) = preferences.edit {

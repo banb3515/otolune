@@ -34,7 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** 화면에 띄울 안내. needsSpotify 면 Spotify 앱을 여는 버튼을 함께 보여 준다. */
-data class Notice(val message: Message, val needsSpotify: Boolean = false)
+data class Notice(val message: Message, val needsSpotify: Boolean = false, val isBrief: Boolean = false)
 
 /** 휴대폰 세션과 Web API 를 합쳐 하나의 재생 상태로 만들고, 조작을 알맞은 쪽으로 보낸다. */
 class PlaybackRepository(
@@ -42,6 +42,7 @@ class PlaybackRepository(
     private val phone: PhoneSession,
     private val api: SpotifyApi,
     private val auth: SpotifyAuth,
+    private val waker: SpotifyWaker,
 ) {
     private var isAppVisible = false
     private val refreshLock = Mutex()
@@ -164,25 +165,43 @@ class PlaybackRepository(
         },
     )
 
-    /** 타이머가 끝났을 때 멈춘다. 휴대폰에서 재생 중이면 네트워크가 느리거나 끊겨도 바로 멈춘다. */
-    suspend fun pauseNow() {
+    /** 타이머가 끝났을 때 멈춘다. 휴대폰에서 재생 중이면 네트워크가 느리거나 끊겨도 바로 멈춘다. 멈추지 못했으면 false 다. */
+    suspend fun pauseNow(): Boolean {
         val controls = phone.controls
         if (controls != null && phone.state.value?.isPlaying == true) {
             controls.pause()
-            return
+            return true
         }
-        if (!auth.isLoggedIn.value) return
+        if (!auth.isLoggedIn.value) return false
         // 절전에서 막 깨어나면 네트워크가 늦게 붙는다.
         repeat(PAUSE_TRIES) {
             try {
                 if (api.playback()?.isPlaying == true) api.pause()
-                refresh()
-                return
+                quietly { refresh() }
+                return true
             } catch (e: IOException) {
                 Log.w(TAG, "타이머로 멈추지 못해 다시 시도합니다: ${e.message}")
                 delay(PAUSE_RETRY_MS)
             }
         }
+        return false
+    }
+
+    val isPlayingOnPhone: Boolean get() = phone.state.value?.isPlaying == true
+
+    /** 지금 재생 중인 PC·스피커의 음량. 바꿀 수 없는 기기면 null 이다. */
+    fun otherDeviceVolume(): Volume? = web.value?.takeIf { it.isPlaying }?.let { current ->
+        current.deviceVolume?.let { WebVolume(api, current.deviceId, it) }
+    }
+
+    /** 휴대폰에서 듣는 중이면 이미 최신이라 묻지 않는다. */
+    suspend fun refreshOtherDevice() {
+        if (!isPlayingOnPhone) quietly { refresh() }
+    }
+
+    suspend fun setVolume(device: Device, percent: Int) = reporting {
+        api.setVolume(percent, device.id)
+        web.update { if (it?.deviceId == device.id) it?.copy(deviceVolume = percent) else it }
     }
 
     suspend fun next() = control({ it.skipToNext() }, { api.next() })
@@ -224,11 +243,27 @@ class PlaybackRepository(
         web.update { it?.copy(repeat = next) }
     }
 
+    /** 빠른 설정 타일처럼 화면 없이 누르는 곳에서 쓴다. 듣던 것이 없으면 Spotify 를 깨워 이어 재생한다. */
+    suspend fun togglePlayAnywhere() {
+        // 앱이 막 켜졌으면 PC 에서 듣는 중인지 아직 모른다.
+        if (state.value == null) quietly { refresh() }
+        if (state.value != null) return togglePlay()
+        if (!waker.wake()) notify(noDevice())
+    }
+
+    /** 앱 아이콘의 바로가기에서 쓴다. */
+    suspend fun playLiked() = reporting {
+        if (!auth.isLoggedIn.value) throw UserException(Message(R.string.error_login_required))
+        val tracks = api.likedTracks(0).items.mapNotNull { it?.track }
+        if (tracks.isEmpty()) throw UserException(Message(R.string.collection_empty))
+        play(tracks, 0, contextUri = null)
+    }
+
     /** contextUri 가 있으면 그 플레이리스트 안에서, 없으면 넘긴 곡 목록을 차례로 재생한다. */
     suspend fun play(tracks: List<Track>, index: Int, contextUri: String?, shuffle: Boolean? = null) = reporting {
         val playable = tracks.drop(index).filterNot { it.isLocal }.map { it.uri }
         if (playable.isEmpty()) throw UserException(Message(R.string.error_track))
-        onSomeDevice { device ->
+        onSomeDevice(canWake = true) { device ->
             if (contextUri != null) {
                 api.playInContext(contextUri, playable.first(), device)
             } else {
@@ -271,23 +306,52 @@ class PlaybackRepository(
 
     suspend fun queue(): List<Track> = api.queue()
 
+    suspend fun addToQueue(track: Track) = reporting {
+        onSomeDevice { device -> api.addToQueue(track.uri, device) }
+        announce(Message(R.string.queue_added, track.name))
+    }
+
+    /** 사용자가 시킨 일이 끝났음을 짧게 알린다. */
+    fun announce(message: Message) {
+        _notices.tryEmit(Notice(message, isBrief = true))
+    }
+
     fun notify(error: IOException) {
         Log.w(TAG, "Spotify 요청 실패", error)
         val needsSpotify = (error as? SpotifyException)?.reason == SpotifyApi.NO_ACTIVE_DEVICE
         _notices.tryEmit(Notice(error.userMessage(), needsSpotify))
     }
 
-    /** 재생 중인 기기가 없어 거절되면, 켜져 있는 기기를 골라 한 번 더 시도한다. */
-    private suspend fun onSomeDevice(command: suspend (String?) -> Unit) {
+    private fun noDevice() =
+        SpotifyException(SpotifyApi.HTTP_NOT_FOUND, SpotifyApi.NO_ACTIVE_DEVICE, Message(R.string.error_no_device))
+
+    /**
+     * 재생 중인 기기가 없어 거절되면, 켜져 있는 기기를 골라 한 번 더 시도한다.
+     * canWake 면 켜진 기기가 없을 때 이 휴대폰의 Spotify 를 깨운다. 듣던 곡이 잠깐 나올 수 있어 재생할 때만 쓴다.
+     */
+    private suspend fun onSomeDevice(canWake: Boolean = false, command: suspend (String?) -> Unit) {
         try {
             command(null)
         } catch (e: SpotifyException) {
             if (e.status != SpotifyApi.HTTP_NOT_FOUND) throw e
-            val usable = api.devices().filter { it.id != null && !it.isRestricted }
-            val target = usable.firstOrNull { it.type == "Smartphone" } ?: usable.firstOrNull()
-                ?: throw SpotifyException(e.status, SpotifyApi.NO_ACTIVE_DEVICE, Message(R.string.error_no_device))
+            val target = usableDevice() ?: (if (canWake) wakeDevice() else null) ?: throw noDevice()
             command(target.id)
         }
+    }
+
+    private suspend fun usableDevice(): Device? {
+        val usable = api.devices().filter { it.id != null && !it.isRestricted }
+        return usable.firstOrNull { it.type == "Smartphone" } ?: usable.firstOrNull()
+    }
+
+    /** Spotify 를 깨워도 기기 목록에는 조금 늦게 나타난다. */
+    private suspend fun wakeDevice(): Device? {
+        if (!waker.wake()) return null
+        repeat(WAKE_TRIES) {
+            usableDevice()?.let { return it }
+            delay(WAKE_RETRY_MS)
+        }
+        return null
     }
 
     private suspend fun control(
@@ -325,6 +389,8 @@ class PlaybackRepository(
         const val LIKED_RETRY_MS = 5_000L
         const val PAUSE_TRIES = 3
         const val PAUSE_RETRY_MS = 2_000L
+        const val WAKE_TRIES = 5
+        const val WAKE_RETRY_MS = 1_000L
         const val TAG = "Playback"
 
         /** 안에서 곡을 골라 재생할 수 있는 종류. */

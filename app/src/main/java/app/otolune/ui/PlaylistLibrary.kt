@@ -103,7 +103,10 @@ fun LibraryScreen(model: AppViewModel) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             // 격자의 옆 여백만큼 도로 넓혀, 보기 방식을 바꿔도 제목이 움직이지 않는다.
             Column(Modifier.bleed(sidePadding)) {
-                ScreenTitle(stringResource(R.string.library)) { SettingsAction(model) }
+                ScreenTitle(stringResource(R.string.library)) {
+                    ActionIcon(R.drawable.ic_add, stringResource(R.string.playlist_new)) { model.nameNewPlaylist() }
+                    SettingsAction(model)
+                }
                 LibraryToolbar(view, model.library::setSort, model.library::setGrid)
             }
         }

@@ -30,9 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -43,6 +40,7 @@ import androidx.compose.ui.unit.min
 import app.otolune.R
 import app.otolune.spotify.Playlist
 import app.otolune.spotify.Track
+import app.otolune.update.Release
 
 private val EDGE = 20.dp
 private const val SHORTCUT_PLAYLISTS = 5
@@ -50,28 +48,33 @@ private const val TOP_TRACK_ROWS = 4
 private val TOP_TRACK_ROW_HEIGHT = 66.dp
 
 @Composable
-fun HomeScreen(model: AppViewModel) {
-    var editing by remember { mutableStateOf<String?>(null) }
+fun HomeScreen(model: AppViewModel, onOpenWeb: (String) -> Unit) {
     LaunchedEffect(Unit) { model.loadHome() }
+    val release by model.updates.available.collectAsState()
+    val isDismissed by model.updates.isDismissed.collectAsState()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
         item {
             ScreenTitle(stringResource(R.string.home)) { SettingsAction(model) }
         }
+        release?.takeIf { !isDismissed }?.let { found ->
+            item(key = "update") {
+                UpdateCard(found, Modifier.animateItem(), onOpen = { onOpenWeb(found.url) }, onDismiss = model.updates::dismiss)
+            }
+        }
         item { Shortcuts(model) }
         if (model.recentTracks.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.recently_played), Modifier.animateItem()) }
-            item { Box(Modifier.animateItem()) { TrackCards(model, model.recentTracks) { editing = it } } }
+            item { Box(Modifier.animateItem()) { TrackCards(model, model.recentTracks) } }
         }
         if (model.topTracks.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.top_songs), Modifier.animateItem()) }
-            item { Box(Modifier.animateItem()) { TopTracks(model, model.topTracks) { editing = it } } }
+            item { Box(Modifier.animateItem()) { TopTracks(model, model.topTracks) } }
         }
         if (model.playlists.items.size > SHORTCUT_PLAYLISTS) {
             item { SectionTitle(stringResource(R.string.my_playlists), Modifier.animateItem()) }
             item { PlaylistCards(model.playlists.items.drop(SHORTCUT_PLAYLISTS), model::openPlaylist) }
         }
     }
-    editing?.let { title -> EditReadingDialog(title) { editing = null } }
 }
 
 @Composable
@@ -110,6 +113,19 @@ private fun Shortcuts(model: AppViewModel) {
 
 private val TILE_SHAPE = RoundedCornerShape(12.dp)
 
+@Composable
+private fun UpdateCard(release: Release, modifier: Modifier, onOpen: () -> Unit, onDismiss: () -> Unit) = Row(
+    modifier.fillMaxWidth().padding(start = EDGE, end = EDGE, bottom = 12.dp).pressable(TILE_SHAPE, onClick = onOpen).frost(TILE_SHAPE)
+        .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(stringResource(R.string.update_available, release.version), style = MaterialTheme.typography.labelLarge)
+        SecondaryText(stringResource(R.string.update_open_hint))
+    }
+    ActionIcon(R.drawable.ic_close, stringResource(R.string.dismiss), iconSize = 20.dp, onClick = onDismiss)
+}
+
 /** playlist 가 null 이면 좋아요 표시한 곡이다. */
 @Composable
 private fun ShortcutTile(playlist: Playlist?, modifier: Modifier, onClick: () -> Unit) = Row(
@@ -127,7 +143,7 @@ private fun ShortcutTile(playlist: Playlist?, modifier: Modifier, onClick: () ->
 }
 
 @Composable
-private fun TrackCards(model: AppViewModel, tracks: List<Track>, onEdit: (String) -> Unit) = LazyRow(
+private fun TrackCards(model: AppViewModel, tracks: List<Track>) = LazyRow(
     contentPadding = PaddingValues(horizontal = EDGE),
     horizontalArrangement = Arrangement.spacedBy(14.dp),
 ) {
@@ -135,8 +151,8 @@ private fun TrackCards(model: AppViewModel, tracks: List<Track>, onEdit: (String
         Column(
             Modifier.animateItem().width(144.dp).pressable(
                 RoundedCornerShape(10.dp),
-                onLongClick = { onEdit(track.name) },
-                onLongClickLabel = stringResource(R.string.edit_reading),
+                onLongClick = { model.menu = TrackMenu(track) },
+                onLongClickLabel = stringResource(R.string.more_options),
                 onClick = { model.play(tracks, index) },
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -150,7 +166,7 @@ private fun TrackCards(model: AppViewModel, tracks: List<Track>, onEdit: (String
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            SecondaryText(track.artistNames)
+            SecondaryText(artistsWithReading(track.artistNames))
         }
     }
 }
@@ -177,7 +193,7 @@ private fun PlaylistCards(playlists: List<Playlist>, onOpen: (Playlist) -> Unit)
 
 /** 네 줄씩 옆으로 넘기는 목록. 다음 묶음이 살짝 보여 넘길 수 있음을 알린다. */
 @Composable
-private fun TopTracks(model: AppViewModel, tracks: List<Track>, onEdit: (String) -> Unit) = BoxWithConstraints {
+private fun TopTracks(model: AppViewModel, tracks: List<Track>) = BoxWithConstraints {
     val gridState = rememberLazyGridState()
     val playing by model.playback.state.collectAsState()
     val columnWidth = min(maxWidth * 0.88f, 380.dp)
@@ -193,7 +209,7 @@ private fun TopTracks(model: AppViewModel, tracks: List<Track>, onEdit: (String)
                 isCurrent = track.uri == playing?.uri,
                 isPlaying = playing?.isPlaying == true,
                 onClick = { model.play(tracks, index) },
-                onLongClick = { onEdit(track.name) },
+                onLongClick = { model.menu = TrackMenu(track) },
                 modifier = Modifier.width(columnWidth),
             )
         }

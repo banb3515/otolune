@@ -1,6 +1,8 @@
 package app.otolune.ui
 
 import android.app.Application
+import android.content.ContentResolver
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -12,85 +14,33 @@ import androidx.lifecycle.viewModelScope
 import app.otolune.App
 import app.otolune.Message
 import app.otolune.R
+import app.otolune.UserException
+import app.otolune.library.TrackSource
 import app.otolune.playback.NowPlaying
+import app.otolune.reading.ReadingBackup
+import app.otolune.spotify.Album
+import app.otolune.spotify.Artist
 import app.otolune.spotify.Device
 import app.otolune.spotify.Page
 import app.otolune.spotify.Playlist
+import app.otolune.spotify.PlaylistSize
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.Track
-import app.otolune.userMessage
 import java.io.IOException
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-
-/** 탭 위에 겹쳐 여는 화면. */
-sealed interface Detail {
-    data object Settings : Detail
-
-    /** playlist 가 null 이면 좋아요 표시한 곡이다. */
-    data class Collection(val playlist: Playlist?, val tracks: PagedList<Track>) : Detail
-}
+import kotlinx.coroutines.withContext
+import okio.buffer
+import okio.source
 
 enum class Tab(@StringRes val label: Int, @DrawableRes val icon: Int, @DrawableRes val selectedIcon: Int) {
     HOME(R.string.home, R.drawable.ic_tab_home, R.drawable.ic_tab_home_on),
     SEARCH(R.string.search, R.drawable.ic_tab_search, R.drawable.ic_tab_search_on),
     LIBRARY(R.string.library, R.drawable.ic_tab_library, R.drawable.ic_tab_library_on),
-}
-
-/** 스크롤할 때 이어서 불러오는 목록. */
-class PagedList<T : Any>(
-    private val scope: CoroutineScope,
-    private val fetch: suspend (offset: Int) -> Page<T>,
-    private val onLoaded: suspend (List<T>) -> Unit = {},
-) {
-    var items by mutableStateOf<List<T>>(emptyList())
-        private set
-    var total by mutableStateOf<Int?>(null)
-        private set
-    var isLoading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<Message?>(null)
-        private set
-    private var offset = 0
-    var hasMore by mutableStateOf(true)
-        private set
-    private var job: Job? = null
-
-    fun loadMore() {
-        if (isLoading || !hasMore) return
-        isLoading = true
-        error = null
-        job = scope.launch {
-            val page = try {
-                fetch(offset)
-            } catch (e: IOException) {
-                error = e.userMessage()
-                isLoading = false
-                return@launch
-            }
-            val loaded = page.items.filterNotNull()
-            offset += page.items.size
-            hasMore = page.next != null && page.items.isNotEmpty()
-            total = page.total
-            items = items + loaded
-            isLoading = false
-            onLoaded(loaded)
-        }
-    }
-
-    fun reload() {
-        job?.cancel()
-        items = emptyList()
-        total = null
-        offset = 0
-        hasMore = true
-        isLoading = false
-        loadMore()
-    }
-
-    fun cancel() = job?.cancel()
 }
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -102,11 +52,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val phoneSession = graph.phoneSession
     val library = graph.library
     val sleepTimer = graph.sleepTimer
+    val updates = graph.updates
 
     var tab by mutableStateOf(Tab.HOME)
         private set
-    var detail by mutableStateOf<Detail?>(null)
-        private set
+    private var details by mutableStateOf<List<Detail>>(emptyList())
+    val detail: Detail? get() = details.lastOrNull()
+    val depth: Int get() = details.size
+    var menu by mutableStateOf<TrackMenu?>(null)
+
+    /** 플레이리스트에 넣으려고 고르는 중인 곡. */
+    var adding by mutableStateOf<Track?>(null)
+
+    /** 새 플레이리스트의 이름을 받는 중이면 있다. */
+    var naming by mutableStateOf<NewPlaylist?>(null)
+    var removal by mutableStateOf<PendingRemoval?>(null)
+    var needsReconnect by mutableStateOf(false)
+    private var userId by mutableStateOf<String?>(null)
     var isPlayerOpen by mutableStateOf(false)
     var query by mutableStateOf("")
         private set
@@ -122,6 +84,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var searchResults by mutableStateOf<PagedList<Track>?>(null)
         private set
     private var searchJob: Job? = null
+
+    /** 내 보관함에서 발음으로 찾은 곡. */
+    var libraryMatches by mutableStateOf<List<Track>>(emptyList())
+        private set
+    private var matchJob: Job? = null
 
     private var neighborShuffle: Boolean? = null
     private var history by mutableStateOf(PlayHistory())
@@ -151,12 +118,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        launch(updates::checkDaily)
         viewModelScope.launch {
             auth.isLoggedIn.collect { isLoggedIn ->
-                detail = null
+                details = emptyList()
+                userId = null
+                graph.libraryIndex.clear()
                 if (isLoggedIn) {
                     playlists.reload()
                     liked.reload()
+                    launch { orNotify(::loadUserId) }
                 }
             }
         }
@@ -171,21 +142,124 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val canGoBack: Boolean get() = detail != null || tab != Tab.HOME
 
     fun goBack() {
-        if (detail != null) detail = null else tab = Tab.HOME
+        val closed = detail
+        if (closed == null) {
+            tab = Tab.HOME
+            return
+        }
+        details = details.dropLast(1)
+        val below = detail
+        // 고친 내용이 모두 저장된 뒤에 원래 목록을 다시 받는다.
+        if (closed is Detail.PlaylistEdit && below is Detail.Collection) {
+            closed.editor.afterSaving { below.tracks.reload() }
+        }
     }
 
     fun selectTab(next: Tab) {
-        detail = null
+        details = emptyList()
         tab = next
     }
 
-    fun openSettings() {
-        detail = Detail.Settings
+    /** 재생 화면에서 열어도 보이도록 재생 화면은 내린다. */
+    private fun open(next: Detail) {
+        isPlayerOpen = false
+        if (detail?.key != next.key) details = details + next
     }
 
-    fun openLiked() {
-        detail = Detail.Collection(null, liked)
+    fun openSettings() = open(Detail.Settings)
+
+    fun openLiked() = open(Detail.Collection(null, liked))
+
+    fun openAlbum(album: Album) {
+        val id = album.id ?: return
+        val tracks = trackList { offset ->
+            graph.api.albumTracks(id, offset).let { page -> page.copy(items = page.items.map { it?.copy(album = album) }) }
+        }
+        tracks.loadMore()
+        open(Detail.AlbumPage(album, tracks))
     }
+
+    fun openArtist(artist: Artist) {
+        val id = artist.id ?: return
+        val page = Detail.ArtistPage(artist, PagedList(viewModelScope, { graph.api.artistAlbums(id, it) }))
+        page.albums.loadMore()
+        open(page)
+        launch { orNotify { graph.api.artist(id) }?.let { page.artist = it } }
+    }
+
+    /** 재생 중인 곡은 앨범과 아티스트의 id 를 몰라 따로 받는다. */
+    suspend fun fullTrack(track: Track): Track {
+        if (track.album?.id != null || !track.uri.startsWith(TRACK_URI)) return track
+        return orNotify { graph.api.track(track.uri.removePrefix(TRACK_URI)) } ?: track
+    }
+
+    fun canEdit(playlist: Playlist): Boolean =
+        playlist.isCollaborative || (userId != null && playlist.owner?.id == userId)
+
+    val editablePlaylists: List<Playlist> get() = playlists.items.filter(::canEdit)
+
+    /** 예전 판에서 로그인해 권한이 없으면 다시 연결하도록 안내한다. */
+    private fun withEditPermission(action: () -> Unit) {
+        if (auth.canEditPlaylists) action() else needsReconnect = true
+    }
+
+    fun openPlaylistEditor(playlist: Playlist) = withEditPermission {
+        val editor = PlaylistEditor(viewModelScope, playlist.id, graph.api, playback::notify) { change ->
+            changeCount(playlist.id, change)
+        }
+        editor.load()
+        open(Detail.PlaylistEdit(playlist, editor))
+    }
+
+    private suspend fun loadUserId() {
+        if (userId == null) userId = graph.api.profile().id
+    }
+
+    fun choosePlaylistFor(track: Track) = withEditPermission {
+        adding = track
+        launch { orNotify(::loadUserId) }
+    }
+
+    fun nameNewPlaylist(track: Track? = null) = withEditPermission { naming = NewPlaylist(track) }
+
+    fun createPlaylist(name: String, track: Track?) = launch {
+        val created = orNotify { graph.api.createPlaylist(name) } ?: return@launch
+        playlists.edit { listOf(created) + it }
+        if (track != null) addTo(created, track)
+    }
+
+    fun addToPlaylist(playlist: Playlist, track: Track) = launch { addTo(playlist, track) }
+
+    private suspend fun addTo(playlist: Playlist, track: Track) {
+        orNotify { graph.api.addToPlaylist(playlist.id, listOf(track.uri)) } ?: return
+        changeCount(playlist.id, 1)
+        playback.announce(Message(R.string.playlist_added, playlist.name))
+    }
+
+    fun removeFromPlaylist(source: Detail.Collection, track: Track) = withEditPermission {
+        val playlist = source.playlist ?: return@withEditPermission
+        confirmRemoval(track, source.tracks.items.count { it.uri == track.uri }) { removeAll(playlist, source, track) }
+    }
+
+    /** Spotify 는 같은 곡을 하나만 뺄 수 없다. 여러 번 들어 있으면 먼저 묻는다. */
+    fun confirmRemoval(track: Track, copies: Int, remove: () -> Unit) {
+        if (copies > 1) removal = PendingRemoval(track, copies, remove) else remove()
+    }
+
+    private fun removeAll(playlist: Playlist, source: Detail.Collection, track: Track) {
+        launch {
+            orNotify { graph.api.removeFromPlaylist(playlist.id, track.uri) } ?: return@launch
+            changeCount(playlist.id, -source.tracks.items.count { it.uri == track.uri })
+            source.tracks.edit { list -> list.filterNot { it.uri == track.uri } }
+            playback.announce(Message(R.string.playlist_removed, playlist.name))
+        }
+    }
+
+    private fun changeCount(playlistId: String, change: Int) = playlists.edit { list ->
+        list.map { if (it.id == playlistId) it.copy(items = PlaylistSize(((it.trackCount ?: 0) + change).coerceAtLeast(0))) else it }
+    }
+
+    fun addToQueue(track: Track) = launch { playback.addToQueue(track) }
 
     /** 홈을 열 때마다 새로 받는다. 실패하면 그 칸만 비우고 나머지는 보여 준다. */
     suspend fun loadHome() {
@@ -195,12 +269,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openPlaylist(playlist: Playlist) {
-        val tracks = trackList { offset ->
-            graph.api.playlistTracks(playlist.id, offset)
-                .let { page -> Page(page.items.map { it?.content }, page.next, page.total) }
-        }
+        val tracks = trackList { offset -> playlistPage(playlist.id, offset) }
         tracks.loadMore()
-        detail = Detail.Collection(playlist, tracks)
+        open(Detail.Collection(playlist, tracks))
     }
 
     /** 입력이 잠깐 멈추면 찾는다. 글자마다 요청하면 한도에 금방 걸린다. */
@@ -210,7 +281,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         searchResults?.cancel()
         if (text.isBlank()) {
             searchResults = null
+            matchJob?.cancel()
+            libraryMatches = emptyList()
             return
+        }
+        matchJob?.cancel()
+        // 보관함을 읽는 동안에는 읽은 만큼씩 결과가 늘어난다.
+        matchJob = viewModelScope.launch {
+            graph.libraryIndex.size.collectLatest { libraryMatches = graph.libraryIndex.find(text, MAX_MATCHES) }
         }
         searchJob = viewModelScope.launch {
             delay(SEARCH_DELAY_MS)
@@ -218,6 +296,55 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val page = graph.api.searchTracks(text.trim(), offset)
                 if (offset + SpotifyApi.SEARCH_PAGE_SIZE >= MAX_SEARCH_RESULTS) page.copy(next = null) else page
             }.also { it.loadMore() }
+        }
+    }
+
+    /** 검색 화면을 열어 둔 동안 보관함의 곡을 읽는다. 남이 만든 플레이리스트의 곡은 Spotify 가 주지 않는다. */
+    suspend fun loadLibraryIndex() {
+        if (!auth.isLoggedIn.value) return
+        orNotify(::loadUserId) ?: return
+        val likedSongs = TrackSource("liked") { offset ->
+            graph.api.likedTracks(offset).let { page -> Page(page.items.map { it?.track }, page.next, page.total) }
+        }
+        graph.libraryIndex.load(listOf(likedSongs) + editablePlaylists.map { TrackSource(it.id) { offset -> playlistPage(it.id, offset) } })
+    }
+
+    private suspend fun playlistPage(id: String, offset: Int): Page<Track> =
+        graph.api.playlistTracks(id, offset).let { page -> Page(page.items.map { it?.content }, page.next, page.total) }
+
+    fun exportReadings(file: Uri) = launch {
+        val edits = pronunciation.edits()
+        withFile { resolver -> resolver.openOutputStream(file, "wt")?.use { it.write(ReadingBackup.encode(edits).toByteArray()) } } ?: return@launch
+        playback.announce(Message(R.string.backup_exported, edits.size))
+    }
+
+    fun importReadings(file: Uri) = launch {
+        val bytes = withFile { resolver ->
+            // 한도보다 1바이트 더 읽어 보아, 큰 파일을 다 읽지 않고도 넘쳤는지 안다.
+            resolver.openInputStream(file)?.source()?.buffer()?.use {
+                it.request(ReadingBackup.MAX_BYTES + 1L)
+                it.buffer.readByteArray()
+            }
+        } ?: return@launch
+        val readings = orNotify {
+            if (bytes.size > ReadingBackup.MAX_BYTES) throw UserException(Message(R.string.backup_invalid))
+            ReadingBackup.decode(bytes.decodeToString())
+        } ?: return@launch
+        pronunciation.restore(readings)
+        playback.announce(Message(R.string.backup_imported, readings.size))
+    }
+
+    /** 파일 앱이 돌려준 주소라서 어떤 오류든 날 수 있다. 실패하면 안내하고 null 이다. */
+    private suspend fun <T : Any> withFile(block: (ContentResolver) -> T?): T? = orNotify {
+        try {
+            withContext(Dispatchers.IO) { block(getApplication<Application>().contentResolver) }
+                ?: throw UserException(Message(R.string.backup_failed))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: UserException) {
+            throw e
+        } catch (e: Exception) {
+            throw UserException(Message(R.string.backup_failed), e)
         }
     }
 
@@ -230,6 +357,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         playback.play(tracks, start, contextUri, shuffle)
     }
 
+    fun playLiked() = launch { playback.playLiked() }
+
+    fun checkForUpdate() = launch {
+        val found = orNotify { updates.check() to Unit } ?: return@launch
+        if (found.first == null) playback.announce(Message(R.string.update_none))
+    }
+
     fun togglePlay() = launch { playback.togglePlay() }
     fun next() = launch { playback.next() }
     fun previous() = launch { playback.previous() }
@@ -238,6 +372,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShuffle() = launch { playback.toggleShuffle() }
     fun cycleRepeat() = launch { playback.cycleRepeat() }
     fun toggleLike(uri: String) = launch { playback.toggleLike(uri) }
+    fun setVolume(device: Device, percent: Int) = launch { playback.setVolume(device, percent) }
     fun transferTo(device: Device) = launch { playback.transferTo(device) }
 
     /** 실패하면 안내를 띄우고 null 을 돌려준다. */
@@ -261,7 +396,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
+        const val TRACK_URI = "spotify:track:"
         const val SEARCH_DELAY_MS = 500L
+        const val MAX_MATCHES = 8
         const val MAX_SEARCH_RESULTS = 200
     }
 }
