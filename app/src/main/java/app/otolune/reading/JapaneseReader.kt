@@ -16,14 +16,25 @@ class JapaneseReader {
     // 사전을 읽는 데 1초 안팎이 걸려 처음 쓸 때 한 번만 만든다.
     private val tokenizer by lazy { Tokenizer() }
 
-    /** 제목 → (한글, 로마자) */
+    /** 제목이나 가수 이름 → (한글, 로마자) */
     private val overrides: Map<String, Map<ReadingScript, String>> by lazy {
-        val stream = checkNotNull(JapaneseReader::class.java.getResourceAsStream("/reading/overrides.tsv"))
-        stream.bufferedReader().useLines { lines ->
-            lines.map { it.split('\t') }.filter { it.size == OVERRIDE_COLUMNS }.associate { (title, hangul, romaji) ->
-                title to mapOf(ReadingScript.HANGUL to hangul, ReadingScript.ROMAJI to romaji)
-            }
+        val artists = rows("/reading/artists.tsv", ARTIST_COLUMNS).associate { (name, kana) -> name to readingsOf(kana) }
+        artists + rows("/reading/overrides.tsv", OVERRIDE_COLUMNS).associate { (title, hangul, romaji) ->
+            title to mapOf(ReadingScript.HANGUL to hangul, ReadingScript.ROMAJI to romaji)
         }
+    }
+
+    private fun rows(path: String, columns: Int): List<List<String>> =
+        checkNotNull(JapaneseReader::class.java.getResourceAsStream(path)).bufferedReader().useLines { lines ->
+            lines.map { it.split('\t') }.filter { it.size == columns }.toList()
+        }
+
+    private fun readingsOf(kana: String): Map<ReadingScript, String> {
+        val words = kana.split(' ')
+        return mapOf(
+            ReadingScript.HANGUL to words.joinToString(" ", transform = KanaToHangul::convert),
+            ReadingScript.ROMAJI to words.joinToString(" ") { word -> KanaToRomaji.convert(word).replaceFirstChar { it.uppercase() } },
+        )
     }
 
     /** 일본어가 없거나, 읽는 법을 모르는 한자가 섞여 있으면 null. */
@@ -110,6 +121,7 @@ class JapaneseReader {
 
     companion object {
         private const val OVERRIDE_COLUMNS = 3
+        private const val ARTIST_COLUMNS = 2
 
         /** 조사로 분류되지만 동사에 붙는 말. */
         private val VERB_ENDINGS = setOf("て", "ば", "ちゃ", "じゃ", "ながら", "つつ", "たり", "だり")

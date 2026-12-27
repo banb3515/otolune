@@ -34,6 +34,12 @@ class ReadingTest {
     }
 
     @Test
+    fun `자주 틀리는 가수 이름을 바로 읽는다`() {
+        check("須田景凪" to "스다 케이나", "米津玄師" to "요네즈 켄시", "藤井風" to "후지이 카제", "菅田将暉" to "스다 마사키")
+        check("須田景凪" to "Suda Keina", "米津玄師" to "Yonezu Kenshi", script = ReadingScript.ROMAJI)
+    }
+
+    @Test
     fun `가나를 규칙대로 한글로 옮긴다`() {
         val cases = mapOf(
             "アイドル" to "아이도루",
