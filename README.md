@@ -50,7 +50,7 @@
 - **Find a song by voice.** Say a title in Japanese or your own language. If the song is in your library, it starts playing.
 - **Pick up where you left off.** Each playlist and album remembers the last song and position you heard.
 - **Word-by-word reading.** Tap a title on the player screen to see how each word is read.
-- **Desk mode.** Fold a foldable phone halfway and stand it up. The inner screen puts the cover on top and the controls below; the cover screen puts them side by side.
+- **Desk mode.** Fold a foldable phone halfway and stand it up. The inner screen puts the cover on top and the controls below; the cover screen puts them side by side. It also appears when the phone is charging on its side.
 - **Sleep timer.** Pauses the music after 5 minutes to 2 hours, a time you set, or when the current song ends, with an optional fade-out.
 - **Volume of other devices.** Change the volume of a computer or speaker from the device list, if it allows it.
 - **Quick access.** A Quick Settings tile to play or pause, and an app icon shortcut that plays your liked songs.

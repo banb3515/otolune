@@ -1,12 +1,17 @@
 package app.otolune.ui
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.graphics.Rect
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.BatteryManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
@@ -36,11 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -51,29 +58,56 @@ import app.otolune.playback.NowPlaying
 
 private const val COVER_SHARE = 0.42f
 private val CONTROLS_WIDTH = 620.dp
+private val LARGE_SCREEN = 600.dp
 
 /** 반쯤 접었다고 볼 각도. 갤럭시의 센서는 0, 90, 180 만 알려 준다. */
 private val HALF_ANGLES = 30f..150f
 
-/** 반쯤 접어 세운 자세. hinge 는 안쪽 화면의 접힌 자리이고, 바깥 화면으로 세웠으면 null 이다. */
+/** 책상에 세워 둔 자세. hinge 는 안쪽 화면의 접힌 자리이고, 바깥 화면으로 세웠으면 null 이다. */
 data class DeskPose(val hinge: Rect?)
 
-/** 안쪽 화면을 노트북처럼 세웠거나 바깥 화면을 가로로 세웠을 때의 자세. 그렇지 않거나 isEnabled 가 아니면 null 이다. */
+/**
+ * 안쪽 화면을 노트북처럼 세웠거나, 바깥 화면을 가로로 세웠거나, 충전하면서 가로로 두었을 때의 자세.
+ * 그렇지 않거나 isEnabled 가 아니면 null 이다. width 와 height 는 앱이 쓰는 자리의 크기다.
+ */
 @Composable
-fun rememberDeskPose(isEnabled: Boolean, isLandscape: Boolean): DeskPose? {
+fun rememberDeskPose(isEnabled: Boolean, width: Dp, height: Dp): DeskPose? {
     val activity = LocalActivity.current ?: return null
-    val fold by produceState<FoldingFeature?>(null, activity) {
+    val folds by produceState<List<FoldingFeature>?>(null, activity) {
         WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { info ->
-            value = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
+            value = info.displayFeatures.filterIsInstance<FoldingFeature>()
         }
     }
+    val isHalfOpen = rememberIsHalfFolded(activity)
+    val isCharging = rememberIsCharging(activity)
+    val inner = (folds ?: return null).firstOrNull()
+    if (!isEnabled) return null
+    // 바깥 화면에는 접힌 자리가 없다. 태블릿처럼 큰 화면은 충전해도 바꾸지 않는다.
+    if (inner == null) {
+        val isCharged = isCharging && min(width, height) < LARGE_SCREEN
+        if (isCharged) RotateFreely(activity, ActivityInfo.SCREEN_ORIENTATION_SENSOR)
+        return if (width > height && (isHalfOpen || isCharged)) DeskPose(hinge = null) else null
+    }
     // 갤럭시는 반쯤 접어도 다 펼쳤다고 알려 줄 때가 있어 각도도 직접 본다.
-    val isHalfFolded = rememberIsHalfFolded(activity) || fold?.state == FoldingFeature.State.HALF_OPENED
-    if (!isEnabled || !isHalfFolded) return null
-    // 바깥 화면에는 접힌 자리가 없다.
-    val inner = fold ?: return if (isLandscape) DeskPose(hinge = null) else null
-    RotateFreely(activity)
+    if (!isHalfOpen && inner.state != FoldingFeature.State.HALF_OPENED) return null
+    RotateFreely(activity, ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR)
     return if (inner.orientation == FoldingFeature.Orientation.HORIZONTAL) DeskPose(inner.bounds) else null
+}
+
+@Composable
+private fun rememberIsCharging(context: Context): Boolean {
+    var isCharging by remember(context) { mutableStateOf(false) }
+    LifecycleStartEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                // 배터리 보호로 충전이 멈춰도 꽂혀 있으면 충전 중으로 본다.
+                isCharging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            }
+        }
+        context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        onStopOrDispose { context.unregisterReceiver(receiver) }
+    }
+    return isCharging
 }
 
 @Composable
@@ -94,17 +128,17 @@ private fun rememberIsHalfFolded(activity: Activity): Boolean {
     return isHalf
 }
 
-/** 자동 회전을 꺼 두면 세워도 화면이 돌지 않아 접힌 자리가 세로로 남는다. 반쯤 접은 동안에만 돌게 한다. */
+/** 자동 회전을 꺼 두면 세워도 화면이 돌지 않으므로, 세워 둘 만한 동안에만 돌게 한다. */
 @Composable
-private fun RotateFreely(activity: Activity) = DisposableEffect(activity) {
-    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+private fun RotateFreely(activity: Activity, orientation: Int) = DisposableEffect(activity, orientation) {
+    activity.requestedOrientation = orientation
     onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
 }
 
 /** 책상에 세워 둔 화면. */
 @Composable
 fun DeskScreen(model: AppViewModel, track: NowPlaying, cover: ImageBitmap?, pose: DeskPose, onClose: () -> Unit) {
-    KeepScreenOn(track.isPlaying)
+    KeepScreenOn(track.isPlaying || rememberIsCharging(LocalContext.current))
     Box(Modifier.fillMaxSize().ambient(LocalGlow.current, strength = 1f)) {
         if (pose.hinge == null) OuterDesk(model, track, cover, onClose) else InnerDesk(model, track, cover, pose.hinge, onClose)
     }
@@ -185,7 +219,7 @@ private fun DeskLike(model: AppViewModel, track: NowPlaying) {
 private fun CloseIcon(modifier: Modifier, onClose: () -> Unit) =
     ActionIcon(R.drawable.ic_close, stringResource(R.string.desk_close), modifier, onClick = onClose)
 
-/** 세워 두고 보는 화면이라 재생하는 동안에는 꺼지지 않게 한다. */
+/** 세워 두고 보는 화면이라 재생하거나 충전하는 동안에는 꺼지지 않게 한다. */
 @Composable
 private fun KeepScreenOn(isOn: Boolean) {
     val view = LocalView.current

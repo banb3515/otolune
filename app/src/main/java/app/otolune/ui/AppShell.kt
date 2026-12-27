@@ -83,7 +83,7 @@ fun AppShell(
         LocalLanguageFade provides languageFade,
     ) { BoxWithConstraints(Modifier.fillMaxSize().recordTo(screen)) {
         val playing = track
-        val pose = rememberDeskPose(isEnabled = playing != null, isLandscape = maxWidth > maxHeight)
+        val pose = rememberDeskPose(isEnabled = playing != null, width = maxWidth, height = maxHeight)
         // 닫으면 폈다가 다시 접을 때까지 뜨지 않는다.
         var isDeskClosed by remember(pose == null) { mutableStateOf(false) }
         val isDesk = pose != null && playing != null && !isDeskClosed
