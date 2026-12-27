@@ -2,46 +2,51 @@ package app.otolune.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.otolune.playback.NowPlaying
+import kotlin.math.roundToInt
 
 /** 이보다 넓으면(폴드를 펼쳤을 때) WideLayout 을 쓴다. */
 private val WIDE_LAYOUT = 720.dp
@@ -52,6 +57,9 @@ private val DOCK_GAP = 10.dp
 const val PAGE_GLOW = 0.62f
 private val TAB_BAR_HEIGHT = TABS_HEIGHT + DOCK_GAP
 private val MINI_PLAYER_HEIGHT = 64.dp
+private val PLAYER_SHAPE = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+private val BEHIND_BLUR = 24.dp
+private const val BEHIND_DIM = 0.45f
 
 @Composable
 fun AppShell(
@@ -110,33 +118,50 @@ private fun CompactLayout(
     val mini = if (track != null) MINI_PLAYER_HEIGHT else 0.dp
     // 재생 화면에 가려진 목록을 TalkBack 이 읽지 않게 한다.
     val covered = if (model.isPlayerOpen && track != null) Modifier.clearAndSetSemantics {} else Modifier
-    CompositionLocalProvider(LocalBottomInset provides systemBottom + tabs + mini) {
-        Box(covered.fillMaxSize().recordTo(backdrop).ambient(LocalGlow.current, PAGE_GLOW).imePadding()) { MainPane(model, isLoggedIn, onLogin, onOpenWeb) }
-    }
-    // 유리 아래로 지나가는 목록이 화면 끝에서 살짝 가라앉는다.
-    val fade = Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background.copy(alpha = 0.75f)))
-    Box(covered.align(Alignment.BottomCenter).background(fade).padding(top = 20.dp).padding(horizontal = 10.dp)) {
-        BottomPanel(model, track, cover, isLoggedIn, backdrop, Modifier.navigationBarsPadding().padding(bottom = DOCK_GAP))
-    }
-    AnimatedVisibility(
-        visible = model.isPlayerOpen && track != null,
-        enter = slideInVertically(tween(280)) { it },
-        exit = slideOutVertically(tween(220)) { it },
-    ) {
-        BackHandler(enabled = model.isPlayerOpen) { model.isPlayerOpen = false }
-        if (shown != null) {
-            Surface(Modifier.fillMaxSize()) {
-                PlayerScreen(
-                    model,
-                    shown,
-                    cover,
-                    contentInsets = Modifier.systemBarsPadding(),
-                    onCollapse = { model.isPlayerOpen = false },
-                    onOpenSpotify = onOpenSpotify,
-                )
-            }
+    val scope = rememberCoroutineScope()
+    val isOpen = model.isPlayerOpen && track != null
+    val sheet = remember { PlayerSheet(scope, isOpen) }
+    LaunchedEffect(isOpen) { sheet.settle(isOpen) }
+    val isPlayerVisible by remember(sheet) { derivedStateOf { sheet.hidden < 1f } }
+    Box(Modifier.fillMaxSize().behind(sheet)) {
+        CompositionLocalProvider(LocalBottomInset provides systemBottom + tabs + mini) {
+            Box(covered.fillMaxSize().recordTo(backdrop).ambient(LocalGlow.current, PAGE_GLOW).imePadding()) { MainPane(model, isLoggedIn, onLogin, onOpenWeb) }
+        }
+        // 유리 아래로 지나가는 목록이 화면 끝에서 살짝 가라앉는다.
+        val fade = Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background.copy(alpha = 0.75f)))
+        Box(covered.align(Alignment.BottomCenter).background(fade).padding(top = 20.dp).padding(horizontal = 10.dp)) {
+            BottomPanel(model, track, cover, isLoggedIn, backdrop, Modifier.navigationBarsPadding().padding(bottom = DOCK_GAP))
         }
     }
+    if (shown != null && (isPlayerVisible || isOpen)) {
+        BackHandler(enabled = isOpen) { model.isPlayerOpen = false }
+        // 끌어내리는 동안에만 모서리가 둥글다.
+        val isMoving by remember(sheet) { derivedStateOf { sheet.hidden > 0f } }
+        Surface(
+            Modifier.fillMaxSize().onSizeChanged { sheet.height = it.height }.offset { IntOffset(0, (sheet.hidden * sheet.height).roundToInt()) },
+            shape = if (isMoving) PLAYER_SHAPE else RectangleShape,
+        ) {
+            PlayerScreen(
+                model,
+                shown,
+                cover,
+                contentInsets = Modifier.systemBarsPadding(),
+                onCollapse = { model.isPlayerOpen = false },
+                onOpenSpotify = onOpenSpotify,
+                sheet = sheet,
+            )
+        }
+    }
+}
+
+/** 재생 화면이 덮은 만큼 뒤를 흐리고 어둡게 한다. 다 덮으면 보이지 않으므로 그리지 않는다. */
+private fun Modifier.behind(sheet: PlayerSheet): Modifier = drawWithContent {
+    if (sheet.hidden == 0f) return@drawWithContent
+    drawContent()
+    drawRect(Color.Black.copy(alpha = BEHIND_DIM * (1f - sheet.hidden)))
+}.graphicsLayer {
+    val radius = BEHIND_BLUR.toPx() * (1f - sheet.hidden)
+    renderEffect = if (radius < 1f) null else BlurEffect(radius, radius, TileMode.Clamp)
 }
 
 /** depth 가 클수록 안쪽 화면이다. */

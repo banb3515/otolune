@@ -3,14 +3,11 @@ package app.otolune.ui
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.Orientation
@@ -27,14 +24,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -53,25 +48,20 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import app.otolune.R
@@ -80,14 +70,12 @@ import app.otolune.spotify.Device
 import app.otolune.text
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private const val TICK_MS = 500L
 private const val PAUSED_COVER_SCALE = 0.84f
 
 /** 제목·조작이 차지하는 높이. 남는 만큼만 표지를 키운다. */
 private val CONTROLS_HEIGHT = 372.dp
-private val DISMISS_DISTANCE = 120.dp
 
 @Composable
 fun rememberPosition(track: NowPlaying): Long {
@@ -112,7 +100,7 @@ fun ProgressTrack(fraction: Float, height: Dp, modifier: Modifier = Modifier) = 
 }
 
 /**
- * onCollapse 가 null 이면 넓은 화면에서 옆에 붙어 있는 재생 화면이다.
+ * onCollapse 와 sheet 가 null 이면 넓은 화면에서 옆에 붙어 있는 재생 화면이다.
  * contentInsets 는 바탕색은 화면 끝까지 두고 내용만 시스템 막대를 피하게 한다.
  */
 @Composable
@@ -124,19 +112,19 @@ fun PlayerScreen(
     contentInsets: Modifier,
     onCollapse: (() -> Unit)?,
     onOpenSpotify: (String?) -> Unit,
+    sheet: PlayerSheet? = null,
 ) {
-    val dismissPx = with(LocalDensity.current) { DISMISS_DISTANCE.toPx() }
-    val scope = rememberCoroutineScope()
-    val dragged = remember { Animatable(0f) }
-    val dragState = rememberDraggableState { scope.launch { dragged.snapTo((dragged.value + it).coerceAtLeast(0f)) } }
     BoxWithConstraints(
-        modifier.offset { IntOffset(0, dragged.value.roundToInt()) }.fillMaxSize().clipToBounds()
+        modifier.fillMaxSize().clipToBounds()
             .ambient(LocalGlow.current, strength = 1f)
             .draggable(
-                dragState,
+                rememberDraggableState { sheet?.drag(it) },
                 Orientation.Vertical,
-                enabled = onCollapse != null,
-                onDragStopped = { if (dragged.value > dismissPx) onCollapse?.invoke() else dragged.animateTo(0f) },
+                enabled = sheet != null,
+                onDragStopped = { velocity ->
+                    if (sheet?.staysOpen(velocity) == false) onCollapse?.invoke()
+                    sheet?.settle(model.isPlayerOpen)
+                },
             )
             .then(contentInsets).padding(horizontal = 24.dp),
     ) {
