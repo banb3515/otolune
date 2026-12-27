@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -41,9 +40,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.otolune.playback.NowPlaying
 import kotlin.math.roundToInt
@@ -138,7 +136,7 @@ private fun CompactLayout(
         // 끌어내리는 동안에만 모서리가 둥글다.
         val isMoving by remember(sheet) { derivedStateOf { sheet.hidden > 0f } }
         Surface(
-            Modifier.fillMaxSize().onSizeChanged { sheet.height = it.height }.offset { IntOffset(0, (sheet.hidden * sheet.height).roundToInt()) },
+            Modifier.fillMaxSize().slideWith(sheet),
             shape = if (isMoving) PLAYER_SHAPE else RectangleShape,
         ) {
             PlayerScreen(
@@ -149,9 +147,21 @@ private fun CompactLayout(
                 onCollapse = { model.isPlayerOpen = false },
                 onOpenSpotify = onOpenSpotify,
                 sheet = sheet,
+                onRelease = { velocity ->
+                    val staysOpen = track != null && sheet.staysOpen(velocity)
+                    model.isPlayerOpen = staysOpen
+                    sheet.settle(staysOpen)
+                },
             )
         }
     }
+}
+
+/** 처음 그릴 때부터 제자리에 놓이도록 크기를 재면서 바로 옮긴다. */
+private fun Modifier.slideWith(sheet: PlayerSheet): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    sheet.height = placeable.height
+    layout(placeable.width, placeable.height) { placeable.place(0, (sheet.hidden * placeable.height).roundToInt()) }
 }
 
 /** 재생 화면이 덮은 만큼 뒤를 흐리고 어둡게 한다. 다 덮으면 보이지 않으므로 그리지 않는다. */

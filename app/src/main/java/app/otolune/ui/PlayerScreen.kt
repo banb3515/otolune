@@ -113,6 +113,7 @@ fun PlayerScreen(
     onCollapse: (() -> Unit)?,
     onOpenSpotify: (String?) -> Unit,
     sheet: PlayerSheet? = null,
+    onRelease: (velocity: Float) -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier.fillMaxSize().clipToBounds()
@@ -121,10 +122,7 @@ fun PlayerScreen(
                 rememberDraggableState { sheet?.drag(it) },
                 Orientation.Vertical,
                 enabled = sheet != null,
-                onDragStopped = { velocity ->
-                    if (sheet?.staysOpen(velocity) == false) onCollapse?.invoke()
-                    sheet?.settle(model.isPlayerOpen)
-                },
+                onDragStopped = { velocity -> onRelease(velocity) },
             )
             .then(contentInsets).padding(horizontal = 24.dp),
     ) {

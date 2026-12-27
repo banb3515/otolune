@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -18,7 +17,7 @@ class PlayerSheet(private val scope: CoroutineScope, isOpen: Boolean) {
     /** 0 이면 다 열렸고 1 이면 다 내려갔다. */
     var hidden by mutableFloatStateOf(if (isOpen) 0f else 1f)
         private set
-    var height by mutableIntStateOf(0)
+    var height = 0
     private var moving: Job? = null
 
     fun drag(delta: Float) {
