@@ -83,13 +83,13 @@ fun AppShell(
         LocalLanguageFade provides languageFade,
     ) { BoxWithConstraints(Modifier.fillMaxSize().recordTo(screen)) {
         val playing = track
-        val hinge = rememberDeskHinge(isEnabled = playing != null)
+        val pose = rememberDeskPose(isEnabled = playing != null, isLandscape = maxWidth > maxHeight)
         // 닫으면 폈다가 다시 접을 때까지 뜨지 않는다.
-        var isDeskClosed by remember(hinge == null) { mutableStateOf(false) }
-        val isDesk = hinge != null && playing != null && !isDeskClosed
-        if (hinge != null && playing != null && !isDeskClosed) {
+        var isDeskClosed by remember(pose == null) { mutableStateOf(false) }
+        val isDesk = pose != null && playing != null && !isDeskClosed
+        if (pose != null && playing != null && !isDeskClosed) {
             BackHandler { isDeskClosed = true }
-            DeskScreen(model, playing, cover, hinge) { isDeskClosed = true }
+            DeskScreen(model, playing, cover, pose) { isDeskClosed = true }
         } else if (maxWidth >= WIDE_LAYOUT) {
             CompositionLocalProvider(LocalIsWide provides true) {
                 WideLayout(model, isLoggedIn, track, cover, onLogin, onOpenWeb, onOpenSpotify)
