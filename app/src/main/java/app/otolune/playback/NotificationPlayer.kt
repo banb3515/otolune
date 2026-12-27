@@ -8,15 +8,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Log
-import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import app.otolune.MainActivity
 import app.otolune.R
@@ -28,10 +25,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 알림창에 발음을 붙인 플레이어를 띄운다. Spotify 앱이 띄운 플레이어의 글자는 바꿀 수 없어서,
@@ -47,6 +42,7 @@ class NotificationPlayer(
 ) {
     private data class Shown(val track: NowPlaying, val title: String, val isLiked: Boolean?)
 
+    private val waker = SpotifyWaker(context, phone)
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val _isEnabled = MutableStateFlow(options[ENABLED] != OFF)
     private var session: MediaSession? = null
@@ -135,25 +131,8 @@ class NotificationPlayer(
     /** Spotify 가 꺼져 있으면 깨운 뒤 조작한다. */
     private fun onPhone(command: MediaController.TransportControls.() -> Unit) {
         scope.launch {
-            if (phone.controls == null) wakeSpotify()
+            if (phone.controls == null) waker.wake()
             phone.controls?.command()
-        }
-    }
-
-    /**
-     * 이어폰의 재생 단추를 누른 것처럼 알린다. 시스템이 마지막으로 소리를 낸 앱인 Spotify 를 백그라운드에서 켠다.
-     * 우리 세션이 켜져 있으면 신호가 되돌아올 수 있어 그동안 꺼 둔다.
-     */
-    private suspend fun wakeSpotify() {
-        session?.isActive = false
-        try {
-            val audio = context.getSystemService(AudioManager::class.java)
-            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
-            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
-            val woke = withTimeoutOrNull(WAKE_MS) { phone.state.first { it != null } }
-            if (woke == null) Log.w(TAG, "Spotify 를 깨우지 못했습니다.")
-        } finally {
-            session?.isActive = true
         }
     }
 
@@ -204,7 +183,6 @@ class NotificationPlayer(
         const val ID = 1
         const val LIKE = "like"
         const val DISMISSED = "app.otolune.PLAYER_DISMISSED"
-        const val WAKE_MS = 8_000L
         const val ENABLED = "enabled"
         const val OFF = "off"
         const val ACTIONS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or

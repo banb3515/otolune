@@ -32,7 +32,7 @@
 - **Library your way.** List or grid, five sort orders, and long-press drag for a custom order.
 - **Swipe to skip.** On the floating player, swipe left for the next song and right for the previous one.
 - **Home screen widget.** The layout follows the size you give it, with a progress bar, shuffle and repeat. The largest one lists the next songs, and tapping one plays it.
-- **Notification player.** Shows the reading next to the title, and is meant to stay, paused, after Spotify closes.
+- **Notification player.** Shows the reading next to the title, and stays, paused, after Spotify closes. Press play there and Spotify wakes up and picks up where you left off.
 - **Double-tap to like.** On the player screen, double-tap the cover to like a song, or swipe it to skip.
 - **Sleep timer.** Pauses the music after 5 minutes to 2 hours, or a time you set.
 - **Glass and gradients.** The colours follow the current album cover.
