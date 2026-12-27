@@ -88,6 +88,8 @@ class Transition(val isForward: Boolean, val previousArt: Bitmap?)
 data class WidgetFrame(
     val state: WidgetState,
     val art: Bitmap? = null,
+    /** 바탕에 까는 흐린 표지. */
+    val haze: Bitmap? = null,
     /** 다음 곡 표지. 주소로 찾는다. */
     val thumbnails: Map<String, Bitmap> = emptyMap(),
     val transition: Transition? = null,
@@ -118,6 +120,7 @@ class WidgetUpdater(
     private val power = context.getSystemService(PowerManager::class.java)
     private var state = restore()
     private var art: Bitmap? = null
+    private var haze: Bitmap? = null
     private var thumbnails: Map<String, Bitmap> = emptyMap()
     private val _frame = MutableStateFlow(WidgetFrame(state))
     private var shownArtKey: Any? = null
@@ -144,7 +147,8 @@ class WidgetUpdater(
         }
         scope.launch {
             art = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(artFile.path) }
-            _frame.value = WidgetFrame(state, art)
+            haze = withContext(Dispatchers.Default) { art?.let(::hazeOf) }
+            _frame.value = WidgetFrame(state, art, haze)
             launch { if (loadThumbnails()) publish() }
             combine(playback.state, playback.liked, pronunciation.revision) { track, liked, revision ->
                 track?.let { Change(it, liked[it.uri]) } to revision
@@ -260,7 +264,7 @@ class WidgetUpdater(
 
     private suspend fun publish(transition: Transition? = null) {
         settings.put(mapOf(STATE to SpotifyJson.encodeToString(state)))
-        _frame.value = WidgetFrame(state, art, thumbnails, transition)
+        _frame.value = WidgetFrame(state, art, haze, thumbnails, transition)
         PlayerWidget().updateAll(context)
     }
 
@@ -301,9 +305,10 @@ class WidgetUpdater(
         val current = art
         val isSame = if (next == null || current == null) next == current else withContext(Dispatchers.Default) { next.looksSame(current) }
         if (isSame) return false
-        val tint = withContext(Dispatchers.Default) { next?.let(Night::tintOf) ?: Night.INK }
+        val (tint, nextHaze) = withContext(Dispatchers.Default) { (next?.let(Night::tintOf) ?: Night.INK) to next?.let(::hazeOf) }
         state = state.copy(tint = tint)
         art = next
+        haze = nextHaze
         withContext(Dispatchers.IO) {
             if (next == null) {
                 artFile.delete()

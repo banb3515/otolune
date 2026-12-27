@@ -71,9 +71,6 @@ private val THREE_ROWS = 300.dp
 
 private val UP_NEXT_ROW = 46.dp
 
-/** 배경 화면이 살짝 비치되 글자는 읽히는 정도. */
-private const val GLASS_ALPHA = 0.84f
-
 @Composable
 fun WidgetContent(frame: WidgetFrame) {
     val state = frame.state
@@ -81,9 +78,17 @@ fun WidgetContent(frame: WidgetFrame) {
     val isWide = size.width >= WIDE
     Box(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(24.dp)
-            .background(Color(state.tint).copy(alpha = GLASS_ALPHA)).clickable(actionStartActivity<MainActivity>()),
+            .background(Color(state.tint)).clickable(actionStartActivity<MainActivity>()),
         contentAlignment = Alignment.Center,
     ) {
+        frame.haze?.let {
+            Image(
+                ImageProvider(it),
+                contentDescription = null,
+                modifier = GlanceModifier.fillMaxSize().cornerRadius(24.dp),
+                contentScale = ContentScale.Crop,
+            )
+        }
         Image(
             ImageProvider(R.drawable.widget_glass),
             contentDescription = null,
