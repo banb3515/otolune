@@ -8,6 +8,8 @@
 
 `夜に駆ける` becomes `夜に駆ける (Yoru ni Kakeru)` or `夜に駆ける (요루니 카케루)` in the app, on home screen widgets and in the notification shade.
 
+[![CI](https://github.com/banb3515/otolune/actions/workflows/ci.yml/badge.svg)](https://github.com/banb3515/otolune/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/banb3515/otolune?label=release)](https://github.com/banb3515/otolune/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%2012%2B-lightgrey)](#requirements)
 

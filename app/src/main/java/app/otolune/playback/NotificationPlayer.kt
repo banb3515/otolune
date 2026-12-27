@@ -1,5 +1,6 @@
 package app.otolune.playback
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -95,6 +96,8 @@ class NotificationPlayer(
         return copy(isPlaying = false, positionMs = positionAt(now), measuredAt = now)
     }
 
+    /** 미디어 세션이 붙은 알림은 Android 13 이상에서도 알림 권한 없이 표시된다. */
+    @SuppressLint("NotificationPermission")
     private suspend fun show(track: NowPlaying, isLiked: Boolean?) {
         val reading = pronunciation.reading(track.title)
         val next = Shown(track, if (reading == null) track.title else "${track.title} ($reading)", isLiked)

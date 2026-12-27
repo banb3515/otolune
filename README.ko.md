@@ -8,6 +8,8 @@
 
 `夜に駆ける`가 앱과 홈 화면 위젯, 알림창에 `夜に駆ける (요루니 카케루)` 또는 `夜に駆ける (Yoru ni Kakeru)`로 표시됩니다.
 
+[![CI](https://github.com/banb3515/otolune/actions/workflows/ci.yml/badge.svg)](https://github.com/banb3515/otolune/actions/workflows/ci.yml)
+[![최신 릴리스](https://img.shields.io/github/v/release/banb3515/otolune?label=release)](https://github.com/banb3515/otolune/releases)
 [![라이선스: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![플랫폼](https://img.shields.io/badge/platform-Android%2012%2B-lightgrey)](#필요한-것)
 
