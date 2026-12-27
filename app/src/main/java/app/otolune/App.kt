@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import app.otolune.library.LibraryIndex
 import app.otolune.library.LibraryOptions
+import app.otolune.library.SearchHistory
 import app.otolune.playback.NotificationPlayer
 import app.otolune.playback.PhoneSession
 import app.otolune.playback.PlaybackRepository
@@ -76,6 +77,7 @@ class AppGraph(private val context: Context) {
         if (Locale.getDefault().language == Locale.KOREAN.language) ReadingScript.HANGUL else ReadingScript.ROMAJI
     }
     val libraryIndex = LibraryIndex(pronunciation)
+    val searchHistory = SearchHistory(settings("search_history"))
     val sleepTimer = SleepTimer(context, settings("sleep_timer"), scope, playback)
     val library = LibraryOptions(settings("library"))
     val notificationPlayer =

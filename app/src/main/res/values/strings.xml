@@ -179,6 +179,10 @@
     <string name="update_none">You’re on the latest version</string>
     <string name="remove_all">Remove all</string>
     <string name="remove_all_description">This song is in the playlist %1$d times. Spotify can’t remove just one, so all copies will be removed.</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_recent_clear">Clear all</string>
+    <string name="search_recent_remove">Remove “%1$s” from recent searches</string>
     <plurals name="songs">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

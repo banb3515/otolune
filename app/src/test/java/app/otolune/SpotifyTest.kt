@@ -2,11 +2,13 @@ package app.otolune
 
 import app.otolune.playback.NowPlaying
 import app.otolune.playback.Source
+import app.otolune.spotify.Artist
 import app.otolune.spotify.NotLoggedInException
 import app.otolune.spotify.PlaylistSnapshot
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.spotify.SpotifyException
+import app.otolune.spotify.named
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -294,5 +296,14 @@ class SpotifyTest {
         assertEquals(20_000L, NowPlaying.widgetPollDelay(playing, 500_000))
         assertEquals(60_000L, NowPlaying.widgetPollDelay(playing.copy(isPlaying = false), 0))
         assertEquals(60_000L, NowPlaying.widgetPollDelay(null, 0))
+    }
+
+    @Test
+    fun `화면에 보이는 이름으로 가수를 찾는다`() {
+        val artists = listOf(Artist("이름만"), Artist("Mrs. GREEN APPLE", "m"), Artist("Tyler, The Creator", "t"))
+        assertEquals("t", artists.named("The Creator")?.id)
+        assertEquals("m", artists.named("Mrs. GREEN APPLE")?.id)
+        assertEquals("m", artists.named("다른 표기")?.id)
+        assertNull(listOf(Artist("이름만")).named("이름만"))
     }
 }

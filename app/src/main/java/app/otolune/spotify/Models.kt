@@ -133,3 +133,11 @@ data class ErrorResponse(val error: ErrorBody = ErrorBody())
 /** 플레이리스트의 판. 다른 곳에서 고친 뒤에도 내가 본 순서를 기준으로 바꾸게 해 준다. */
 @Serializable
 data class PlaylistSnapshot(@SerialName("snapshot_id") val id: String? = null)
+
+/**
+ * 화면에 보이는 이름으로 가수를 찾는다. 쉼표가 든 이름(Tyler, The Creator)은 잘려 있을 수 있어 일부만 맞아도 되고,
+ * 그래도 없으면 첫 가수다.
+ */
+fun List<Artist>.named(name: String): Artist? = filter { it.id != null }.let { known ->
+    known.firstOrNull { it.name == name } ?: known.firstOrNull { name in it.name.split(", ") } ?: known.firstOrNull()
+}

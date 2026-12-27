@@ -1,7 +1,9 @@
 package app.otolune.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,9 +11,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,19 +28,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.otolune.R
+import app.otolune.library.SearchHistory
 import app.otolune.spotify.Track
 import app.otolune.text
-import androidx.compose.runtime.getValue
 
 /** 끝에서 이만큼 남으면 다음 쪽을 미리 불러온다. */
 private const val PREFETCH_ROWS = 10
@@ -48,13 +57,21 @@ private val SEARCH_SHAPE = RoundedCornerShape(16.dp)
 
 @Composable
 fun SearchScreen(model: AppViewModel) = Column(Modifier.fillMaxSize()) {
+    val focus = LocalFocusManager.current
+    // 치는 도중의 글자가 쌓이지 않게, 찾기를 누르거나 결과를 쓸 때만 남긴다.
+    val keepQuery = { model.searchHistory.add(model.query) }
     ScreenTitle(stringResource(R.string.search))
     TextField(
         value = model.query,
         onValueChange = model::search,
         placeholder = { Text(stringResource(R.string.search_hint)) },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+        trailingIcon = if (model.query.isEmpty()) null else ({
+            ActionIcon(R.drawable.ic_close, stringResource(R.string.search_clear), iconSize = 20.dp) { model.search("") }
+        }),
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keepQuery(); focus.clearFocus() }),
         shape = SEARCH_SHAPE,
         colors = TextFieldDefaults.colors(
             focusedIndicatorColor = Color.Transparent,
@@ -71,17 +88,52 @@ fun SearchScreen(model: AppViewModel) = Column(Modifier.fillMaxSize()) {
         if (!playlists.isLoading) model.loadLibraryIndex()
     }
     val matches = model.libraryMatches
-    val header: (@Composable () -> Unit)? = if (matches.isEmpty()) null else ({ LibraryMatches(model, matches) })
+    val header: (@Composable () -> Unit)? = if (matches.isEmpty()) null else ({ LibraryMatches(model, matches, keepQuery) })
     model.searchResults?.let {
-        TrackListView(model, it, emptyText = stringResource(R.string.search_empty, model.query), header = header)
+        TrackListView(model, it, emptyText = stringResource(R.string.search_empty, model.query), header = header, onUse = keepQuery)
+    }
+    if (model.query.isBlank()) {
+        RecentSearches(model.searchHistory) { query ->
+            focus.clearFocus()
+            model.search(query)
+            keepQuery()
+        }
+    }
+}
+
+@Composable
+private fun RecentSearches(history: SearchHistory, onPick: (String) -> Unit) {
+    val queries by history.queries.collectAsState()
+    if (queries.isEmpty()) return
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SearchTitle(stringResource(R.string.search_recent)) }
+                TextButton(onClick = history::clear) { Text(stringResource(R.string.search_recent_clear)) }
+            }
+        }
+        items(queries, key = { it }) { query ->
+            Row(
+                Modifier.animateItem().fillMaxWidth().pressable(pressedScale = 0.98f) { onPick(query) }.padding(start = 20.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                val faint = MaterialTheme.colorScheme.onSurfaceVariant
+                Icon(painterResource(R.drawable.ic_history), contentDescription = null, Modifier.size(20.dp), tint = faint)
+                Text(query, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ActionIcon(R.drawable.ic_close, stringResource(R.string.search_recent_remove, query), tint = faint, iconSize = 18.dp) {
+                    history.remove(query)
+                }
+            }
+        }
     }
 }
 
 /** 보관함에서 찾은 곡. 많아야 몇 곡이라 한꺼번에 그린다. */
 @Composable
-private fun LibraryMatches(model: AppViewModel, matches: List<Track>) = Column {
+private fun LibraryMatches(model: AppViewModel, matches: List<Track>, onUse: () -> Unit) = Column {
     SearchTitle(stringResource(R.string.search_library))
-    matches.forEachIndexed { index, track -> SongRow(model, track) { model.play(matches, index) } }
+    matches.forEachIndexed { index, track -> SongRow(model, track, onUse = onUse) { model.play(matches, index) } }
     SearchTitle(stringResource(R.string.search_spotify))
 }
 
@@ -91,16 +143,24 @@ private fun SearchTitle(text: String) =
 
 /** 밀면 재생목록에 추가되고, 길게 누르면 메뉴가 뜨는 곡 한 줄. */
 @Composable
-private fun SongRow(model: AppViewModel, track: Track, modifier: Modifier = Modifier, source: Detail.Collection? = null, onClick: () -> Unit) {
+private fun SongRow(
+    model: AppViewModel,
+    track: Track,
+    modifier: Modifier = Modifier,
+    source: Detail.Collection? = null,
+    /** 재생하거나 재생목록에 넣거나 메뉴를 열 때 함께 부른다. */
+    onUse: () -> Unit = {},
+    onClick: () -> Unit,
+) {
     val current by model.playback.state.collectAsState()
     val liked by model.playback.liked.collectAsState()
-    SwipeToQueue(isEnabled = !track.isLocal, onQueue = { model.addToQueue(track) }, modifier) {
+    SwipeToQueue(isEnabled = !track.isLocal, onQueue = { onUse(); model.addToQueue(track) }, modifier) {
         TrackRow(
             track = track,
             isCurrent = track.uri == current?.uri,
             isPlaying = current?.isPlaying == true,
-            onClick = onClick,
-            onLongClick = { model.menu = TrackMenu(track, source) },
+            onClick = { onUse(); onClick() },
+            onLongClick = { onUse(); model.menu = TrackMenu(track, source) },
         ) {
             // 아직 모르는 동안 빈 하트를 보여 주면 「좋아요 안 함」으로 잘못 읽힌다.
             val isLiked = liked[track.uri]
@@ -120,6 +180,7 @@ fun TrackListView(
     listState: LazyListState = rememberLazyListState(),
     /** 곡을 뺄 수 있는 플레이리스트. */
     source: Detail.Collection? = null,
+    onUse: () -> Unit = {},
     header: (@Composable () -> Unit)? = null,
 ) {
     LoadMoreEffect(listState, tracks)
@@ -127,7 +188,7 @@ fun TrackListView(
         if (header != null) item { header() }
         // 같은 곡이 두 번 들어 있을 수 있어 곡 주소를 키로 쓰지 않는다.
         itemsIndexed(tracks.items) { index, track ->
-            SongRow(model, track, Modifier.animateItem(), source) { model.play(tracks.items, index, contextUri) }
+            SongRow(model, track, Modifier.animateItem(), source, onUse) { model.play(tracks.items, index, contextUri) }
         }
         listFooter(tracks, emptyText)
     }

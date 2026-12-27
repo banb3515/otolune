@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -45,11 +46,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -67,6 +72,12 @@ import kotlinx.coroutines.withContext
 
 private const val TINT_SAMPLE_PX = 96
 private const val ARTIST_SEPARATOR = ", "
+
+/** 링크의 기본 색은 발음 색과 같아서 글자색을 그대로 두고, 누르는 동안에만 밑줄을 긋는다. */
+private val NAME_LINK = TextLinkStyles(
+    style = SpanStyle(textDecoration = TextDecoration.None),
+    pressedStyle = SpanStyle(textDecoration = TextDecoration.Underline),
+)
 
 val LocalPronunciation = staticCompositionLocalOf<PronunciationStore> { error("PronunciationStore 가 없습니다") }
 
@@ -100,17 +111,26 @@ fun titleWithReading(title: String): AnnotatedString {
     }
 }
 
-/** 쉼표로 이어진 가수 이름마다 발음을 붙인다. */
+/** 쉼표로 이어진 가수 이름마다 발음을 붙인다. onClick 이 있으면 이름을 하나씩 누를 수 있다. */
 @Composable
-fun artistsWithReading(names: String): AnnotatedString {
+fun artistsWithReading(names: String, onClick: ((String) -> Unit)? = null): AnnotatedString {
     val readings = names.split(ARTIST_SEPARATOR).map { name -> key(name) { name to rememberReading(name) } }
     val accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-    return remember(readings) {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val isClickable = onClick != null
+    return remember(readings, isClickable) {
         buildAnnotatedString {
             readings.forEachIndexed { index, (name, reading) ->
                 if (index > 0) append(ARTIST_SEPARATOR)
-                append(name)
-                if (reading != null) withStyle(SpanStyle(color = accent)) { append(" ($reading)") }
+                val label = buildAnnotatedString {
+                    append(name)
+                    if (reading != null) withStyle(SpanStyle(color = accent)) { append(" ($reading)") }
+                }
+                if (isClickable) {
+                    withLink(LinkAnnotation.Clickable(name, NAME_LINK) { currentOnClick?.invoke(name) }) { append(label) }
+                } else {
+                    append(label)
+                }
             }
         }
     }

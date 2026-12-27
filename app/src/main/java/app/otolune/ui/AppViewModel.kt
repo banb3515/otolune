@@ -26,6 +26,7 @@ import app.otolune.spotify.Playlist
 import app.otolune.spotify.PlaylistSize
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.Track
+import app.otolune.spotify.named
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val phoneSession = graph.phoneSession
     val library = graph.library
     val sleepTimer = graph.sleepTimer
+    val searchHistory = graph.searchHistory
     val updates = graph.updates
 
     var tab by mutableStateOf(Tab.HOME)
@@ -69,6 +71,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var removal by mutableStateOf<PendingRemoval?>(null)
     var needsReconnect by mutableStateOf(false)
     private var userId by mutableStateOf<String?>(null)
+    private var resolving: Job? = null
     var isPlayerOpen by mutableStateOf(false)
     var query by mutableStateOf("")
         private set
@@ -191,6 +194,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun fullTrack(track: Track): Track {
         if (track.album?.id != null || !track.uri.startsWith(TRACK_URI)) return track
         return orNotify { graph.api.track(track.uri.removePrefix(TRACK_URI)) } ?: track
+    }
+
+    /** 재생 화면의 앨범 이름을 눌렀을 때. */
+    fun openAlbumOf(track: Track) = resolve(track) { full -> full.album?.let(::openAlbum) }
+
+    /** 재생 화면의 가수 이름을 눌렀을 때. */
+    fun openArtistOf(track: Track, name: String) = resolve(track) { full -> full.artists.named(name)?.let(::openArtist) }
+
+    /** id 를 받는 동안 다시 눌러도 한 번만 연다. */
+    private fun resolve(track: Track, open: (Track) -> Unit) {
+        if (resolving?.isActive == true) return
+        resolving = viewModelScope.launch { open(fullTrack(track)) }
     }
 
     fun canEdit(playlist: Playlist): Boolean =

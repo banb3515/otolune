@@ -158,8 +158,15 @@ private fun PlayerContent(
     val showsReading by model.pronunciation.isEnabled.collectAsState()
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onCollapse != null) ActionIcon(R.drawable.ic_collapse, stringResource(R.string.collapse), iconSize = 30.dp, onClick = onCollapse)
-        SecondaryText(titleWithReading(track.album), Modifier.weight(1f).padding(horizontal = 8.dp))
         val menuTrack = remember(track.uri) { track.asTrack() }
+        Box(Modifier.weight(1f)) {
+            val album = menuTrack?.takeIf { track.album.isNotEmpty() }
+            val open = if (album == null) Modifier else Modifier.pressable(
+                CircleShape,
+                onClickLabel = stringResource(R.string.go_to_album),
+            ) { model.openAlbumOf(album) }
+            SecondaryText(titleWithReading(track.album), open.padding(horizontal = 8.dp, vertical = 12.dp))
+        }
         // 휴대폰 세션이 곡 주소를 주지 않으면 메뉴로 할 수 있는 일이 발음 고치기뿐이다.
         if (menuTrack == null && showsReading) {
             ActionIcon(R.drawable.ic_edit, stringResource(R.string.edit_reading), iconSize = 20.dp, onClick = { isEditing = true })
@@ -196,14 +203,17 @@ private fun PlayerTitles(model: AppViewModel, track: NowPlaying) = Row(
         Modifier.weight(1f),
         transitionSpec = { titleSwap() },
         label = "titles",
-    ) { (title, artist) -> TitleLines(title, artist) }
+    ) { (title, artist) ->
+        val shown = remember(track.uri) { track.asTrack() }
+        TitleLines(title, artist, onArtist = shown?.let { { name -> model.openArtistOf(it, name) } })
+    }
     val uri = track.uri
     val isLiked = liked[uri]
     if (uri != null && isLiked != null) LikeIcon(isLiked, iconSize = 28.dp) { model.toggleLike(uri) }
 }
 
 @Composable
-private fun TitleLines(title: String, artist: String) = Column(Modifier.animateContentSize()) {
+private fun TitleLines(title: String, artist: String, onArtist: ((String) -> Unit)?) = Column(Modifier.animateContentSize()) {
     Text(title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
     rememberReading(title)?.let {
         Text(
@@ -215,7 +225,8 @@ private fun TitleLines(title: String, artist: String) = Column(Modifier.animateC
         )
     }
     Text(
-        artistsWithReading(artist),
+        artistsWithReading(artist, onArtist),
+        Modifier.padding(vertical = 4.dp),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         maxLines = 1,

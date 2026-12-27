@@ -31,7 +31,7 @@
 ## Features
 
 - **Readings in romaji or Hangul.** Worked out on the device from the Japanese title. You can turn them off, or correct any reading yourself and back your corrections up to a file. Artist and album names get readings too.
-- **Search by reading.** Type `tengoku` or `텐고쿠` to find `天国` among your liked songs and your own playlists.
+- **Search by reading.** Type `tengoku` or `텐고쿠` to find `天国` among your liked songs and your own playlists. Recent searches are kept on the phone, and you can delete them.
 - **English and Korean.** Follows the phone's language, or pick one in the settings on Android 13 or later.
 - **Your Spotify.** Playlists, liked songs, search, recent and top songs, up next, and switching the playback device.
 - **Made for foldables too.** Unfolded, the playlists, the song list and the player sit side by side.
