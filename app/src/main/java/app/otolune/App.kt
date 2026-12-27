@@ -3,6 +3,9 @@ package app.otolune
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import app.otolune.karaoke.KaraokeBook
+import app.otolune.karaoke.KaraokeMatcher
+import app.otolune.karaoke.KaraokeSource
 import app.otolune.library.LibraryIndex
 import app.otolune.library.LibraryOptions
 import app.otolune.library.SearchHistory
@@ -77,6 +80,7 @@ class AppGraph(private val context: Context) {
         if (Locale.getDefault().language == Locale.KOREAN.language) ReadingScript.HANGUL else ReadingScript.ROMAJI
     }
     val libraryIndex = LibraryIndex(pronunciation)
+    val karaoke = KaraokeBook(KaraokeSource(http), KaraokeMatcher(pronunciation::allReadings), settings("karaoke"))
     val searchHistory = SearchHistory(settings("search_history"))
     val sleepTimer = SleepTimer(context, settings("sleep_timer"), scope, playback)
     val library = LibraryOptions(settings("library"))

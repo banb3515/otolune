@@ -42,6 +42,7 @@
 - **Home screen widget.** The layout follows the size you give it, with a progress bar, shuffle and repeat. The largest one lists the next songs, and tapping one plays it.
 - **Notification player.** Shows the reading next to the title, and stays, paused, after Spotify closes. Press play there and Spotify wakes up and picks up where you left off.
 - **Double-tap to like.** On the player screen, double-tap the cover to like a song, or swipe it to skip.
+- **Karaoke numbers.** Shows the TJ and KY numbers for Korean karaoke rooms on the player screen and in the song menu. Off by default; turn it on in settings.
 - **Sleep timer.** Pauses the music after 5 minutes to 2 hours, a time you set, or when the current song ends, with an optional fade-out.
 - **Volume of other devices.** Change the volume of a computer or speaker from the device list, if it allows it.
 - **Quick access.** A Quick Settings tile to play or pause, and an app icon shortcut that plays your liked songs.
@@ -93,6 +94,7 @@ To share a build, use `./gradlew :app:assembleDist`. It never contains your Clie
 - **Readings.** [Kuromoji](https://github.com/atilika/kuromoji) with the IPADIC dictionary turns the title into kana, and Otolune writes the kana in romaji (Hepburn) or Hangul. Known exceptions are in [`overrides.tsv`](app/src/main/resources/reading/overrides.tsv).
 - **Playback.** Changes on the phone come straight from Spotify's media session. The Web API fills in the rest, such as likes, the queue and other devices.
 - **Login.** Authorization Code with PKCE, so there is no client secret. Tokens are stored encrypted on the device, and Otolune has no server of its own.
+- **Karaoke numbers.** If you turn them on, Otolune sends song titles to [api.manana.kr](https://api.manana.kr/karaoke), an unofficial service, and to the TJ Media website when a TJ number is missing there. Numbers it finds are kept on the phone. Otolune is not affiliated with TJ Media or Kumyoung.
 - **Updates.** Once a day, Otolune asks GitHub for the latest release. Nothing about you is sent, and it never installs anything by itself.
 
 ## FAQ

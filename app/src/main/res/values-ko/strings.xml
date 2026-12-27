@@ -181,6 +181,16 @@
     <string name="search_recent">최근 검색어</string>
     <string name="search_recent_clear">모두 지우기</string>
     <string name="search_recent_remove">최근 검색어에서 ‘%1$s’ 삭제</string>
+    <string name="karaoke_title">노래방 번호</string>
+    <string name="karaoke_description">재생 화면과 곡 메뉴에 TJ와 KY(금영) 번호를 표시합니다. 번호를 찾기 위해 곡 제목을 비공식 서비스인 api.manana.kr과 TJ미디어 홈페이지로 보냅니다. 그 밖의 정보는 보내지 않습니다.</string>
+    <string name="karaoke_both">TJ + KY</string>
+    <string name="karaoke_none">찾지 못함</string>
+    <string name="karaoke_failed">다시 확인</string>
+    <string name="karaoke_failed_hint">번호를 확인하지 못했습니다. 누르면 다시 시도합니다.</string>
+    <string name="karaoke_retry">다시 시도</string>
+    <string name="karaoke_candidates">후보 %1$d개</string>
+    <string name="karaoke_choose">선택</string>
+    <string name="karaoke_choose_hint">가수 이름이 정확히 맞지 않습니다. 맞는 곡을 선택해 주세요.</string>
     <plurals name="songs">
         <item quantity="other">%1$d곡</item>
     </plurals>

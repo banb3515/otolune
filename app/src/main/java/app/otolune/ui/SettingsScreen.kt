@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.otolune.R
+import app.otolune.karaoke.KaraokeBrand
 import app.otolune.playback.SpotifySessionListener
 import app.otolune.reading.ReadingBackup
 import app.otolune.reading.ReadingScript
@@ -89,6 +90,7 @@ fun SettingsScreen(model: AppViewModel, isFirstRun: Boolean, onLogin: () -> Unit
         AccountSection(model, onLogin, onOpenWeb)
         LanguageSection()
         ReadingSection(model)
+        KaraokeSection(model)
         NotificationSection(model)
         SessionSection(model)
         WidgetSection()
@@ -246,6 +248,25 @@ private fun ReadingSection(model: AppViewModel) {
             )
         }
         BackupButtons(model)
+    }
+}
+
+@Composable
+private fun KaraokeSection(model: AppViewModel) {
+    val brands by model.karaoke.brands.collectAsState()
+    val both = KaraokeBrand.entries.toSet()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SwitchSection(stringResource(R.string.karaoke_title), stringResource(R.string.karaoke_description), brands.isNotEmpty()) { isEnabled ->
+            model.karaoke.setBrands(if (isEnabled) both else emptySet())
+        }
+        AnimatedVisibility(brands.isNotEmpty()) {
+            Choices(
+                listOf(both to stringResource(R.string.karaoke_both)) + KaraokeBrand.entries.map { setOf(it) to it.label },
+                selected = brands,
+                onSelect = model.karaoke::setBrands,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
     }
 }
 

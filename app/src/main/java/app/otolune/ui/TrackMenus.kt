@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,7 @@ fun TrackMenus(model: AppViewModel, onLogin: () -> Unit) {
             TrackMenuContent(model, menu, onEdit = { editing = it }) { model.menu = null }
         }
     }
+    model.karaokeTarget?.let { target -> GlassSheet(onDismiss = { model.karaokeTarget = null }) { KaraokeSheet(model, target) } }
     model.adding?.let { track ->
         GlassSheet(onDismiss = { model.adding = null }) { PlaylistPicker(model, track) { model.adding = null } }
     }
@@ -104,6 +106,7 @@ private fun TrackMenuContent(model: AppViewModel, menu: TrackMenu, onEdit: (Stri
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val reading = rememberReading(track.name)
+    val karaokeBrands by model.karaoke.brands.collectAsState()
 
     Row(
         Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
@@ -121,6 +124,9 @@ private fun TrackMenuContent(model: AppViewModel, menu: TrackMenu, onEdit: (Stri
         MenuRow(icon, label, detail) { onDone(); action() }
 
     Entry(R.drawable.ic_queue_add, stringResource(R.string.add_to_queue)) { model.addToQueue(track) }
+    if (karaokeBrands.isNotEmpty()) {
+        Entry(R.drawable.ic_mic, stringResource(R.string.karaoke_title)) { model.karaokeTarget = KaraokeTarget(track.name, track.artistNames) }
+    }
     Entry(R.drawable.ic_add, stringResource(R.string.add_to_playlist)) { model.choosePlaylistFor(track) }
     menu.source?.let { source ->
         Entry(R.drawable.ic_remove, stringResource(R.string.remove_from_playlist)) { model.removeFromPlaylist(source, track) }

@@ -183,6 +183,16 @@
     <string name="search_recent">Recent searches</string>
     <string name="search_recent_clear">Clear all</string>
     <string name="search_recent_remove">Remove “%1$s” from recent searches</string>
+    <string name="karaoke_title">Karaoke numbers</string>
+    <string name="karaoke_description">Shows TJ and KY (Kumyoung) numbers on the player screen and in the song menu. To find them, song titles are sent to api.manana.kr, an unofficial service, and to the TJ Media website. Nothing else about you is sent.</string>
+    <string name="karaoke_both">TJ + KY</string>
+    <string name="karaoke_none">Not found</string>
+    <string name="karaoke_failed">Tap to retry</string>
+    <string name="karaoke_failed_hint">Couldn’t check. Tap to try again.</string>
+    <string name="karaoke_retry">Try again</string>
+    <string name="karaoke_candidates">%1$d possible</string>
+    <string name="karaoke_choose">Choose</string>
+    <string name="karaoke_choose_hint">The artist name doesn’t match exactly. Choose the right song.</string>
     <plurals name="songs">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

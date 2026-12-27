@@ -126,7 +126,9 @@ fun PlayerScreen(
             )
             .then(contentInsets).padding(horizontal = 24.dp),
     ) {
-        val coverSize = min(maxWidth, maxHeight - CONTROLS_HEIGHT).coerceIn(120.dp, 460.dp)
+        val karaokeBrands by model.karaoke.brands.collectAsState()
+        val controlsHeight = if (karaokeBrands.isEmpty()) CONTROLS_HEIGHT else CONTROLS_HEIGHT + KARAOKE_LINE_HEIGHT
+        val coverSize = min(maxWidth, maxHeight - controlsHeight).coerceIn(120.dp, 460.dp)
         PlayerContent(model, track, cover, coverSize, onCollapse, onOpenSpotify)
     }
 }
@@ -172,6 +174,7 @@ private fun PlayerContent(
     CoverPager(model, track, cover, coverSize) { scale }
     Spacer(Modifier.weight(1f))
     PlayerTitles(model, track)
+    KaraokeLine(model, KaraokeTarget(track.title, track.artist))
     SeekBar(track, model::seek)
     PlayerControls(model, track)
     PlayerFooter(model, track)

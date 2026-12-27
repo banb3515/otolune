@@ -55,6 +55,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val sleepTimer = graph.sleepTimer
     val searchHistory = graph.searchHistory
     val updates = graph.updates
+    val karaoke = graph.karaoke
 
     var tab by mutableStateOf(Tab.HOME)
         private set
@@ -62,6 +63,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val detail: Detail? get() = details.lastOrNull()
     val depth: Int get() = details.size
     var menu by mutableStateOf<TrackMenu?>(null)
+
+    /** 노래방 번호 창을 연 곡. */
+    var karaokeTarget by mutableStateOf<KaraokeTarget?>(null)
 
     /** 플레이리스트에 넣으려고 고르는 중인 곡. */
     var adding by mutableStateOf<Track?>(null)
