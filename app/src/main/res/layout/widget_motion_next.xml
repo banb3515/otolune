@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 위젯은 코드로 움직일 수 없어, 새로 붙는 순간 한 번 실행되는 layoutAnimation 으로 곡 전환을 보여 준다. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_motion"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layoutAnimation="@anim/widget_motion_next"/>

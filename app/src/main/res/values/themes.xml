@@ -1,0 +1,6 @@
+<resources>
+    <color name="ink">#101118</color>
+    <style name="Theme.Player" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+    </style>
+</resources>

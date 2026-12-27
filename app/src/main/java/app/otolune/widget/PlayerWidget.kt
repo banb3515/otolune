@@ -1,0 +1,124 @@
+package app.otolune.widget
+
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.GlanceId
+import androidx.glance.action.ActionParameters
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.provideContent
+import app.otolune.App
+import app.otolune.playback.PlaybackRepository
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** 위젯 하나가 놓인 크기에 맞춰 배치와 표지·버튼 크기가 저절로 바뀐다. */
+class PlayerWidget : GlanceAppWidget() {
+    // 정해 둔 크기 몇 개로는 남는 공간이 생겨서, 놓인 크기 그대로 그린다.
+    override val sizeMode = SizeMode.Exact
+    override val previewSizeMode = SizeMode.Responsive(setOf(DpSize(380.dp, 220.dp)))
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val updater = App.graph(context).widgetUpdater
+        provideContent {
+            val frame by updater.frame.collectAsState()
+            WidgetContent(frame)
+        }
+    }
+
+    override suspend fun providePreview(context: Context, widgetCategory: Int) = provideContent { Sample() }
+
+    @Composable
+    private fun Sample() = WidgetContent(WidgetFrame(SAMPLE))
+
+    private companion object {
+        val SAMPLE = WidgetState(
+            title = "夜に駆ける",
+            reading = "요루니 카케루",
+            artist = "YOASOBI",
+            durationMs = 258_000,
+            positionMs = 97_000,
+            isLiked = true,
+            shuffle = true,
+            repeat = "off",
+            tint = 0xFF3A2A4A.toInt(),
+            upNext = listOf(
+                UpNext("怪獣の花唄", "카이주노 하나우타", "Vaundy"),
+                UpNext("ケセラセラ", "케세라세라", "Mrs. GREEN APPLE"),
+                UpNext("春泥棒", "하루도로보", "ヨルシカ"),
+            ),
+        )
+    }
+}
+
+class PlayerWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = PlayerWidget()
+
+    /** 시스템이 30분마다 부른다. 휴대폰 세션이 알려 주지 못하는 다른 기기의 재생 상태를 이때 맞춘다. */
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        App.graph(context).playback.refreshInBackground()
+    }
+}
+
+abstract class PlaybackAction(private val command: suspend PlaybackRepository.() -> Unit) : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val graph = App.graph(context)
+        withContext(Dispatchers.Main) {
+            graph.phoneSession.start()
+            graph.playback.command()
+        }
+    }
+}
+
+class TogglePlayAction : PlaybackAction({ togglePlay() })
+class NextAction : PlaybackAction({ next() })
+
+class PreviousAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val graph = App.graph(context)
+        withContext(Dispatchers.Main) {
+            graph.widgetUpdater.markGoingBack()
+            graph.phoneSession.start()
+            graph.playback.previous()
+        }
+    }
+}
+
+class LikeAction : PlaybackAction({ state.value?.uri?.let { toggleLike(it) } })
+class ShuffleAction : PlaybackAction({ toggleShuffle() })
+class RepeatAction : PlaybackAction({ cycleRepeat() })
+
+class RefreshAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val graph = App.graph(context)
+        withContext(Dispatchers.Main) {
+            try {
+                graph.playback.refresh()
+            } catch (e: IOException) {
+                graph.playback.notify(e)
+            }
+            graph.widgetUpdater.reloadQueue()
+        }
+    }
+}
+
+/** 다음 곡 목록에서 누른 곡을 앱을 열지 않고 바로 재생한다. */
+class PlayUpNextAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val uri = parameters[URI] ?: return
+        withContext(Dispatchers.Main) { App.graph(context).playback.playUpNext(uri) }
+    }
+
+    companion object {
+        val URI = ActionParameters.Key<String>("uri")
+    }
+}

@@ -1,0 +1,221 @@
+package app.otolune
+
+import app.otolune.playback.NowPlaying
+import app.otolune.playback.Source
+import app.otolune.spotify.NotLoggedInException
+import app.otolune.spotify.SpotifyApi
+import app.otolune.spotify.SpotifyAuth
+import app.otolune.spotify.SpotifyException
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class MemorySettings : Settings {
+    private val values = mutableMapOf<String, String>()
+    override fun get(key: String) = values[key]
+    override fun put(values: Map<String, String?>) =
+        values.forEach { (key, value) -> if (value == null) this.values.remove(key) else this.values[key] = value }
+}
+
+class SpotifyTest {
+    private val server = MockWebServer()
+    private val settings = MemorySettings()
+    private var time = 1_000_000L
+    private lateinit var auth: SpotifyAuth
+    private lateinit var api: SpotifyApi
+
+    @Before
+    fun setUp() {
+        server.start()
+        val base = server.url("/").toString().removeSuffix("/")
+        val http = OkHttpClient()
+        auth = SpotifyAuth(settings, http, "a".repeat(32), base) { time }
+        api = SpotifyApi(auth, http, "$base/v1") { time }
+    }
+
+    @After
+    fun tearDown() = server.close()
+
+    private fun reply(code: Int, body: String = "", vararg headers: Pair<String, String>) = server.enqueue(
+        MockResponse.Builder().code(code).body(body).apply { headers.forEach { (k, v) -> addHeader(k, v) } }.build(),
+    )
+
+    private fun token(name: String) = reply(200, """{"access_token":"$name","expires_in":3600,"refresh_token":"r-$name"}""")
+
+    private fun login() = runBlocking {
+        token("first")
+        val state = auth.beginLogin().webUrl.toHttpUrl().queryParameter("state")
+        auth.finishLogin("code", state, null)
+        server.takeRequest()
+    }
+
+    @Test
+    fun `로그인 주소의 확인값은 토큰을 받을 때 보내는 검증값과 짝이 맞는다`() = runBlocking {
+        token("first")
+        val url = auth.beginLogin().webUrl.toHttpUrl()
+        auth.finishLogin("code", url.queryParameter("state"), null)
+
+        val form = server.takeRequest().body!!.utf8()
+        val verifier = Regex("code_verifier=([^&]+)").find(form)!!.groupValues[1]
+        assertEquals(url.queryParameter("code_challenge"), SpotifyAuth.challengeOf(verifier))
+        assertEquals("S256", url.queryParameter("code_challenge_method"))
+        assertTrue(auth.isLoggedIn.value)
+    }
+
+    @Test
+    fun `state 가 다르면 로그인을 거절한다`() {
+        auth.beginLogin()
+        assertThrows(IOException::class.java) { runBlocking { auth.finishLogin("code", "가짜", null) } }
+        assertFalse(auth.isLoggedIn.value)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `토큰이 만료되면 갱신해서 쓴다`() = runBlocking {
+        login()
+        assertEquals("first", auth.accessToken())
+        time += 3_600_000
+        token("second")
+        assertEquals("second", auth.accessToken())
+        assertTrue("refresh_token=r-first" in server.takeRequest().body!!.utf8())
+    }
+
+    @Test
+    fun `갱신이 거절되면 로그아웃한다`() {
+        login()
+        time += 3_600_000
+        reply(400, """{"error":"invalid_grant"}""")
+        assertThrows(NotLoggedInException::class.java) { runBlocking { auth.accessToken() } }
+        assertFalse(auth.isLoggedIn.value)
+    }
+
+    @Test
+    fun `401 을 받으면 토큰을 갱신해 한 번 더 보낸다`() = runBlocking {
+        login()
+        reply(401)
+        token("second")
+        reply(200, """{"devices":[{"id":"x","name":"PC","type":"Computer"}]}""")
+        assertEquals("PC", api.devices().single().name)
+        repeat(2) { server.takeRequest() }
+        assertEquals("Bearer second", server.takeRequest().headers["Authorization"])
+    }
+
+    @Test
+    fun `한도에 걸리면 정해진 시간 동안 요청을 보내지 않는다`() = runBlocking {
+        login()
+        reply(429, "", "Retry-After" to "30")
+        assertThrows(SpotifyException::class.java) { runBlocking { api.devices() } }
+        val sent = server.requestCount
+        assertThrows(SpotifyException::class.java) { runBlocking { api.devices() } }
+        assertEquals(sent, server.requestCount)
+        time += 31_000
+        reply(200, """{"devices":[]}""")
+        assertTrue(api.devices().isEmpty())
+    }
+
+    @Test
+    fun `좋아요 확인은 40곡씩 나눠 보낸다`() = runBlocking {
+        login()
+        reply(200, List(40) { true }.toString())
+        reply(200, List(5) { false }.toString())
+        val result = api.areLiked(List(45) { "spotify:track:$it" })
+        assertEquals(40, result.count { it.value })
+        assertEquals(45, result.size)
+    }
+
+    @Test
+    fun `재생 중인 기기가 없으면 null 이다`() = runBlocking {
+        login()
+        reply(204)
+        assertNull(api.playback())
+    }
+
+    @Test
+    fun `플레이리스트의 새 응답과 옛 응답을 모두 읽고 빈 항목은 넘긴다`() = runBlocking {
+        login()
+        reply(200, """{"items":[{"item":{"uri":"a","name":"새"}},{"track":{"uri":"b","name":"옛"}},{"item":null}],"total":3}""")
+        assertEquals(listOf("새", "옛", null), api.playlistTracks("p", 0).items.map { it?.content?.name })
+        assertEquals("/v1/playlists/p/items?limit=50&offset=0", server.takeRequest().target)
+    }
+
+    @Test
+    fun `최근 들은 곡과 자주 듣는 곡을 읽는다`() = runBlocking {
+        login()
+        reply(200, """{"items":[{"track":{"uri":"a","name":"최근"},"played_at":"x"}],"next":null}""")
+        reply(200, """{"items":[{"uri":"b","name":"자주"}],"total":1,"next":null}""")
+        assertEquals("최근", api.recentTracks().single().name)
+        assertEquals("자주", api.topTracks().single().name)
+    }
+
+    @Test
+    fun `로그인을 취소하면 요청을 보내지 않고 알린다`() {
+        auth.beginLogin()
+        val error = assertThrows(IOException::class.java) { runBlocking { auth.finishLogin(null, null, null) } }
+        assertEquals("Spotify 연결을 취소했습니다.", error.message)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `다시 로그인하다 실패해도 쓰던 로그인은 남는다`() {
+        login()
+        val state = auth.beginLogin().state
+        reply(400, """{"error":"invalid_grant"}""")
+        assertThrows(IOException::class.java) { runBlocking { auth.finishLogin("code", state, null) } }
+        assertTrue(auth.isLoggedIn.value)
+        assertEquals("first", runBlocking { auth.accessToken() })
+    }
+
+    @Test
+    fun `시작한 지 오래된 로그인은 받지 않는다`() {
+        val state = auth.beginLogin().state
+        time += 11 * 60_000
+        assertThrows(IOException::class.java) { runBlocking { auth.finishLogin("code", state, null) } }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `로그인 서버가 엉뚱한 응답을 줘도 IOException 으로 알린다`() {
+        val state = auth.beginLogin().state
+        reply(200, "<html>와이파이 로그인</html>")
+        assertThrows(IOException::class.java) { runBlocking { auth.finishLogin("code", state, null) } }
+        assertFalse(auth.isLoggedIn.value)
+    }
+
+    private fun playing(source: Source, title: String, isPlaying: Boolean, at: Long) =
+        NowPlaying(source, title, "가수", isPlaying = isPlaying, measuredAt = at, positionMs = 1000, durationMs = 5000)
+
+    @Test
+    fun `휴대폰이 멈춰 있고 다른 기기에서 듣는 중이면 다른 기기의 곡을 고른다`() {
+        val phone = playing(Source.PHONE, "A", isPlaying = false, at = 100)
+        val web = playing(Source.WEB, "B", isPlaying = true, at = 200)
+        assertEquals("B", NowPlaying.choose(phone, web, 300)?.title)
+        assertEquals("A", NowPlaying.choose(phone.copy(isPlaying = true), web, 300)?.title)
+        assertEquals("A", NowPlaying.choose(phone, web, 200 + NowPlaying.FRESH_MS)?.title)
+    }
+
+    @Test
+    fun `방금 휴대폰에서 멈췄으면 예전 Web 상태로 되돌아가지 않는다`() {
+        val phone = playing(Source.PHONE, "A", isPlaying = false, at = 300)
+        val web = playing(Source.WEB, "A", isPlaying = true, at = 200)
+        assertEquals(false, NowPlaying.choose(phone, web, 310)?.isPlaying)
+    }
+
+    @Test
+    fun `재생 위치는 흐른 시간을 더하되 곡 길이를 넘지 않는다`() {
+        val track = playing(Source.WEB, "A", isPlaying = true, at = 0)
+        assertEquals(3000, track.positionAt(2000))
+        assertEquals(5000, track.positionAt(60_000))
+        assertEquals(1000, track.copy(isPlaying = false).positionAt(2000))
+    }
+}

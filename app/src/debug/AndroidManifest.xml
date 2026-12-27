@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="Otolune 시험" android:usesCleartextTraffic="true" tools:replace="android:label">
+        <activity android:name=".WidgetGalleryActivity" android:exported="true"/>
+        <activity android:name=".CoverFadeActivity" android:exported="true"/>
+        <activity android:name=".MusicBarsActivity" android:exported="true"/>
+        <!-- 시험판은 모의 서버로 로그인하므로 라이브러리 대신 앱이 직접 돌아온 주소를 받는다. -->
+        <activity android:name="com.spotify.sdk.android.auth.browser.RedirectUriReceiverActivity" tools:node="remove"/>
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="otolune" android:host="callback"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,78 @@
+package app.otolune.playback
+
+import android.graphics.Bitmap
+import app.otolune.spotify.PlaybackResponse
+
+enum class Source { PHONE, WEB }
+
+data class NowPlaying(
+    val source: Source,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val uri: String? = null,
+    val durationMs: Long = 0,
+    val positionMs: Long = 0,
+    /** positionMs 를 잰 시각. 부팅 후 흐른 시간(elapsedRealtime) 기준이다. */
+    val measuredAt: Long = 0,
+    val isPlaying: Boolean = false,
+    val artUrl: String? = null,
+    val art: Bitmap? = null,
+    val shuffle: Boolean? = null,
+    val repeat: String? = null,
+    val deviceName: String? = null,
+) {
+    fun positionAt(now: Long): Long {
+        val elapsed = if (isPlaying) (now - measuredAt).coerceAtLeast(0) else 0
+        val upper = if (durationMs > 0) durationMs else Long.MAX_VALUE
+        return (positionMs + elapsed).coerceIn(0, upper)
+    }
+
+    fun isSameTrack(other: NowPlaying?): Boolean =
+        other != null && if (uri != null && other.uri != null) uri == other.uri else title == other.title
+
+    companion object {
+        /** Web 상태를 이 시간 안에 받았으면 지금 상태로 본다. */
+        const val FRESH_MS = 45_000L
+
+        fun fromWeb(response: PlaybackResponse?, now: Long): NowPlaying? {
+            val track = response?.item ?: return null
+            return NowPlaying(
+                source = Source.WEB,
+                title = track.name,
+                artist = track.artistNames,
+                album = track.album?.name.orEmpty(),
+                uri = track.uri,
+                durationMs = track.durationMs,
+                positionMs = response.progressMs ?: 0,
+                measuredAt = now,
+                isPlaying = response.isPlaying,
+                artUrl = track.cover,
+                shuffle = response.shuffle,
+                repeat = response.repeat,
+                deviceName = response.device?.name,
+            )
+        }
+
+        /**
+         * 휴대폰의 Spotify 세션과 Web API 상태 중 지금 보여 줄 것을 고른다.
+         * 휴대폰에서 재생 중이면 그쪽이 즉시 바뀌므로 먼저다. 휴대폰이 멈춰 있는데 더 나중에 받은 Web 상태가
+         * 재생 중이거나 다른 곡이면 PC 같은 다른 기기에서 듣는 것이라 Web 을 쓴다.
+         */
+        fun choose(phone: NowPlaying?, web: NowPlaying?, now: Long): NowPlaying? {
+            if (phone == null) return web
+            if (web == null) return phone
+            val isSameTrack = phone.isSameTrack(web)
+            val isWebNewer = now - web.measuredAt < FRESH_MS && web.measuredAt > phone.measuredAt
+            if (!phone.isPlaying && isWebNewer && (web.isPlaying || !isSameTrack)) return web
+            if (!isSameTrack) return phone
+            return phone.copy(
+                uri = phone.uri ?: web.uri,
+                artUrl = web.artUrl,
+                shuffle = web.shuffle,
+                repeat = web.repeat,
+                deviceName = web.deviceName,
+            )
+        }
+    }
+}

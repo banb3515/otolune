@@ -1,0 +1,111 @@
+package app.otolune.spotify
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Page<T>(val items: List<T?> = emptyList(), val next: String? = null, val total: Int = 0)
+
+@Serializable
+data class Image(val url: String, val width: Int? = null)
+
+@Serializable
+data class Artist(val name: String = "")
+
+@Serializable
+data class Album(val name: String = "", val images: List<Image>? = null)
+
+@Serializable
+data class Track(
+    val uri: String,
+    val name: String,
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    val artists: List<Artist> = emptyList(),
+    val album: Album? = null,
+    @SerialName("is_local") val isLocal: Boolean = false,
+) {
+    val artistNames: String get() = artists.joinToString(", ") { it.name }
+
+    /** 목록용 작은 표지. Spotify 는 큰 것부터 준다. */
+    val thumbnail: String? get() = album?.images?.lastOrNull { (it.width ?: 0) >= MIN_THUMBNAIL }?.url ?: cover
+    val cover: String? get() = album?.images?.firstOrNull()?.url
+}
+
+// Track 의 private companion 에 두면 직렬화 코드가 다른 클래스에서 접근하지 못해 앱이 죽는다.
+private const val MIN_THUMBNAIL = 160
+
+/** 좋아요 목록과 최근 들은 목록의 한 줄. */
+@Serializable
+data class SavedTrack(val track: Track? = null)
+
+/** 2026년 2월 API 부터 track 이 item 으로 바뀌었다. 옛 응답도 읽는다. */
+@Serializable
+data class PlaylistEntry(val item: Track? = null, val track: Track? = null) {
+    val content: Track? get() = item ?: track
+}
+
+@Serializable
+data class PlaylistOwner(@SerialName("display_name") val displayName: String? = null)
+
+@Serializable
+data class PlaylistSize(val total: Int = 0)
+
+@Serializable
+data class Playlist(
+    val id: String,
+    val uri: String,
+    val name: String = "",
+    val images: List<Image>? = null,
+    val owner: PlaylistOwner? = null,
+    val items: PlaylistSize? = null,
+    val tracks: PlaylistSize? = null,
+) {
+    val cover: String? get() = images?.firstOrNull()?.url
+    val trackCount: Int? get() = (items ?: tracks)?.total
+}
+
+@Serializable
+data class SearchResult(val tracks: Page<Track> = Page())
+
+@Serializable
+data class Device(
+    val id: String? = null,
+    val name: String = "",
+    val type: String = "",
+    @SerialName("is_active") val isActive: Boolean = false,
+    @SerialName("is_restricted") val isRestricted: Boolean = false,
+)
+
+@Serializable
+data class DeviceList(val devices: List<Device> = emptyList())
+
+@Serializable
+data class PlaybackResponse(
+    val device: Device? = null,
+    @SerialName("shuffle_state") val shuffle: Boolean = false,
+    @SerialName("repeat_state") val repeat: String = "off",
+    @SerialName("progress_ms") val progressMs: Long? = null,
+    @SerialName("is_playing") val isPlaying: Boolean = false,
+    val item: Track? = null,
+    val context: PlayContext? = null,
+)
+
+/** 지금 어디(플레이리스트·앨범 등)에서 재생 중인지. */
+@Serializable
+data class PlayContext(val type: String = "", val uri: String = "")
+
+@Serializable
+data class QueueResponse(val queue: List<Track> = emptyList())
+
+@Serializable
+data class TokenResponse(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("expires_in") val expiresInSeconds: Long,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+)
+
+@Serializable
+data class ErrorBody(val status: Int = 0, val message: String = "", val reason: String? = null)
+
+@Serializable
+data class ErrorResponse(val error: ErrorBody = ErrorBody())

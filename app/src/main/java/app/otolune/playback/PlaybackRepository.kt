@@ -1,0 +1,317 @@
+package app.otolune.playback
+
+import android.media.session.MediaController
+import android.os.SystemClock
+import android.util.Log
+import app.otolune.spotify.Device
+import app.otolune.spotify.SpotifyApi
+import app.otolune.spotify.SpotifyAuth
+import app.otolune.spotify.SpotifyException
+import app.otolune.spotify.Track
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** 화면에 띄울 안내. needsSpotify 면 Spotify 앱을 여는 버튼을 함께 보여 준다. */
+data class Notice(val text: String, val needsSpotify: Boolean = false)
+
+/** 휴대폰 세션과 Web API 를 합쳐 하나의 재생 상태로 만들고, 조작을 알맞은 쪽으로 보낸다. */
+class PlaybackRepository(
+    private val scope: CoroutineScope,
+    private val phone: PhoneSession,
+    private val api: SpotifyApi,
+    private val auth: SpotifyAuth,
+) {
+    private val refreshLock = Mutex()
+    private val likeLock = Mutex()
+    private val web = MutableStateFlow<NowPlaying?>(null)
+    private val _liked = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    val state: StateFlow<NowPlaying?> =
+        combine(phone.state, web) { phoneState, webState ->
+            NowPlaying.choose(phoneState, webState, SystemClock.elapsedRealtime())
+        }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** 곡 URI → 좋아요 여부. 아직 모르는 곡은 없다. */
+    val liked: StateFlow<Map<String, Boolean>> = _liked.asStateFlow()
+    val notices: SharedFlow<Notice> = _notices.asSharedFlow()
+
+    init {
+        scope.launch {
+            combine(state.map { it?.uri }.distinctUntilChanged(), auth.isLoggedIn) { uri, isLoggedIn ->
+                uri.takeIf { isLoggedIn }
+            }.collectLatest { uri ->
+                if (uri == null) return@collectLatest
+                quietly { loadLiked(listOf(uri)) }
+                if (uri in _liked.value) return@collectLatest
+                delay(LIKED_RETRY_MS)
+                quietly { loadLiked(listOf(uri)) }
+            }
+        }
+        scope.launch {
+            auth.isLoggedIn.collect { isLoggedIn ->
+                if (!isLoggedIn) {
+                    web.value = null
+                    _liked.value = emptyMap()
+                }
+            }
+        }
+    }
+
+    /** 앱 화면이 보이는 동안만 부른다. 휴대폰 세션이 살아 있으면 곡 변화는 그쪽이 알려 주므로 드물게 묻는다. */
+    suspend fun pollWhileVisible() {
+        while (true) {
+            quietly { refresh() }
+            delay(if (phone.state.value?.isPlaying == true) SLOW_POLL_MS else FAST_POLL_MS)
+        }
+    }
+
+    suspend fun refresh() {
+        if (!auth.isLoggedIn.value) return
+        refreshLock.withLock {
+            val before = web.value
+            val askedAt = SystemClock.elapsedRealtime()
+            val response = api.playback()
+            // 묻는 사이에 조작했거나 로그아웃했으면 이 응답은 이미 옛 상태다.
+            web.update { if (it !== before || !auth.isLoggedIn.value) it else NowPlaying.fromWeb(response, askedAt) }
+        }
+    }
+
+    fun refreshInBackground() {
+        scope.launch { quietly { refresh() } }
+    }
+
+    suspend fun loadLiked(uris: List<String>) {
+        val unknown = uris.filter { it.startsWith("spotify:track:") && it !in _liked.value }
+        if (unknown.isEmpty()) return
+        val found = api.areLiked(unknown)
+        // 묻는 사이에 하트를 눌렀으면 누른 쪽이 맞다.
+        _liked.update { found + it }
+    }
+
+    fun markLiked(uris: List<String>) = _liked.update { known -> known + uris.associateWith { true } }
+
+    suspend fun toggleLike(uri: String) = reporting {
+        val before = _liked.value[uri]
+        val next = before != true
+        _liked.update { it + (uri to next) }
+        // 빠르게 두 번 누르면 요청이 뒤바뀌어 도착할 수 있어 하나씩 보낸다.
+        likeLock.withLock {
+            if (_liked.value[uri] != next) return@withLock
+            try {
+                api.setLiked(uri, next)
+            } catch (e: IOException) {
+                _liked.update {
+                    when {
+                        it[uri] != next -> it
+                        before == null -> it - uri
+                        else -> it + (uri to before)
+                    }
+                }
+                throw e
+            }
+        }
+    }
+
+    suspend fun togglePlay() = control(
+        onPhone = { if (state.value?.isPlaying == true) it.pause() else it.play() },
+        onWeb = {
+            val current = web.value
+            if (current?.isPlaying == true) api.pause() else onSomeDevice { device -> api.resume(device) }
+            web.value = current?.let {
+                val now = SystemClock.elapsedRealtime()
+                it.copy(isPlaying = !it.isPlaying, positionMs = it.positionAt(now), measuredAt = now)
+            }
+        },
+    )
+
+    /** 타이머가 끝났을 때 멈춘다. 휴대폰에서 재생 중이면 네트워크가 느리거나 끊겨도 바로 멈춘다. */
+    suspend fun pauseNow() {
+        val controls = phone.controls
+        if (controls != null && phone.state.value?.isPlaying == true) {
+            controls.pause()
+            return
+        }
+        if (!auth.isLoggedIn.value) return
+        // 절전에서 막 깨어나면 네트워크가 늦게 붙는다.
+        repeat(PAUSE_TRIES) {
+            try {
+                if (api.playback()?.isPlaying == true) api.pause()
+                refresh()
+                return
+            } catch (e: IOException) {
+                Log.w(TAG, "타이머로 멈추지 못해 다시 시도합니다: ${e.message}")
+                delay(PAUSE_RETRY_MS)
+            }
+        }
+    }
+
+    suspend fun next() = control({ it.skipToNext() }, { api.next() })
+
+    suspend fun previous() = control({ it.skipToPrevious() }, { api.previous() })
+
+    /** previous 는 곡이 조금 지났으면 처음으로만 돌아간다. 이것은 언제나 앞 곡으로 간다. */
+    suspend fun previousTrack() = control(
+        onPhone = {
+            it.seekTo(0)
+            it.skipToPrevious()
+        },
+        onWeb = { api.previous() },
+    )
+
+    suspend fun seek(positionMs: Long) = control(
+        onPhone = { it.seekTo(positionMs) },
+        onWeb = {
+            api.seek(positionMs)
+            web.update { it?.copy(positionMs = positionMs, measuredAt = SystemClock.elapsedRealtime()) }
+        },
+    )
+
+    suspend fun toggleShuffle() = reporting {
+        if (state.value?.shuffle == null) refresh()
+        val next = state.value?.shuffle != true
+        api.setShuffle(next)
+        web.update { it?.copy(shuffle = next) }
+    }
+
+    suspend fun cycleRepeat() = reporting {
+        if (state.value?.repeat == null) refresh()
+        val next = when (state.value?.repeat) {
+            "off", null -> "context"
+            "context" -> "track"
+            else -> "off"
+        }
+        api.setRepeat(next)
+        web.update { it?.copy(repeat = next) }
+    }
+
+    /** contextUri 가 있으면 그 플레이리스트 안에서, 없으면 넘긴 곡 목록을 차례로 재생한다. */
+    suspend fun play(tracks: List<Track>, index: Int, contextUri: String?, shuffle: Boolean? = null) = reporting {
+        val playable = tracks.drop(index).filterNot { it.isLocal }.map { it.uri }
+        if (playable.isEmpty()) throw IOException("이 곡은 재생할 수 없습니다.")
+        onSomeDevice { device ->
+            if (contextUri != null) {
+                api.playInContext(contextUri, playable.first(), device)
+            } else {
+                api.playTracks(playable, device)
+            }
+        }
+        if (shuffle != null) api.setShuffle(shuffle)
+        delay(SETTLE_MS)
+        refresh()
+    }
+
+    /** 다음 곡 목록의 한 곡으로 바로 넘어간다. 듣던 플레이리스트·앨범이 있으면 그 안에서 이어진다. */
+    suspend fun playUpNext(uri: String) = reporting {
+        val context = api.playback()?.context?.takeIf { it.type in SEEKABLE_CONTEXTS }
+        val rest = api.queue().map { it.uri }.dropWhile { it != uri }.ifEmpty { listOf(uri) }
+        onSomeDevice { device ->
+            if (context == null || !playedInContext(context.uri, uri, device)) api.playTracks(rest, device)
+        }
+        delay(SETTLE_MS)
+        refresh()
+    }
+
+    /** 직접 대기열에 넣은 곡은 플레이리스트 안에 없어 거절된다. 그때는 false 다. */
+    private suspend fun playedInContext(contextUri: String, uri: String, device: String?): Boolean = try {
+        api.playInContext(contextUri, uri, device)
+        true
+    } catch (e: SpotifyException) {
+        if (e.reason == SpotifyApi.NO_ACTIVE_DEVICE) throw e
+        Log.i(TAG, "목록 안에서 재생하지 못해 남은 곡만 이어 재생합니다: ${e.message}")
+        false
+    }
+
+    suspend fun devices(): List<Device> = api.devices()
+
+    suspend fun transferTo(device: Device) = reporting {
+        api.transfer(device.id ?: throw IOException("이 기기에서는 재생할 수 없습니다."))
+        delay(SETTLE_MS)
+        refresh()
+    }
+
+    suspend fun queue(): List<Track> = api.queue()
+
+    fun notify(error: IOException) {
+        Log.w(TAG, "Spotify 요청 실패", error)
+        val needsSpotify = (error as? SpotifyException)?.reason == SpotifyApi.NO_ACTIVE_DEVICE
+        _notices.tryEmit(Notice(error.message ?: "네트워크 연결을 확인해 주세요.", needsSpotify))
+    }
+
+    /** 재생 중인 기기가 없어 거절되면, 켜져 있는 기기를 골라 한 번 더 시도한다. */
+    private suspend fun onSomeDevice(command: suspend (String?) -> Unit) {
+        try {
+            command(null)
+        } catch (e: SpotifyException) {
+            if (e.status != SpotifyApi.HTTP_NOT_FOUND) throw e
+            val usable = api.devices().filter { it.id != null && !it.isRestricted }
+            val target = usable.firstOrNull { it.type == "Smartphone" } ?: usable.firstOrNull()
+                ?: throw SpotifyException(e.status, SpotifyApi.NO_ACTIVE_DEVICE, "재생할 기기가 없습니다. Spotify 앱을 실행해 주세요.")
+            command(target.id)
+        }
+    }
+
+    private suspend fun control(
+        onPhone: (MediaController.TransportControls) -> Unit,
+        onWeb: suspend () -> Unit,
+    ) = reporting {
+        val controls = phone.controls
+        if (controls != null && state.value?.source != Source.WEB) {
+            onPhone(controls)
+        } else {
+            onWeb()
+            delay(SETTLE_MS)
+            refresh()
+        }
+    }
+
+    private suspend fun reporting(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: IOException) {
+            notify(e)
+        }
+    }
+
+    /** 사용자가 시키지 않은 조회라서 실패해도 화면에 띄우지 않고 기록만 남긴다. */
+    private suspend fun quietly(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: IOException) {
+            Log.w(TAG, "배경 조회 실패: ${e.message}")
+        }
+    }
+
+    private companion object {
+        const val LIKED_RETRY_MS = 5_000L
+        const val PAUSE_TRIES = 3
+        const val PAUSE_RETRY_MS = 2_000L
+        const val TAG = "Playback"
+
+        /** 안에서 곡을 골라 재생할 수 있는 종류. */
+        val SEEKABLE_CONTEXTS = setOf("playlist", "album")
+        const val FAST_POLL_MS = 5_000L
+        const val SLOW_POLL_MS = 20_000L
+
+        /** 명령 직후에는 Spotify 가 아직 이전 상태를 돌려준다. */
+        const val SETTLE_MS = 600L
+    }
+}

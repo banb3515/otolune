@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Otolune</string>
+    <string name="listener_name">Otolune (Spotify 재생 정보)</string>
+    <string name="player_channel">알림창 플레이어</string>
+    <string name="widget_name">플레이어</string>
+    <string name="widget_description">크기에 따라 레이아웃이 자동으로 바뀝니다</string>
+    <string name="widget_preview_title" translatable="false">夜に駆ける</string>
+    <string name="widget_preview_reading" translatable="false">요루니 카케루</string>
+</resources>
