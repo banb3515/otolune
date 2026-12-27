@@ -139,10 +139,11 @@ class SpotifyApi(
     suspend fun resume(deviceId: String? = null) = play(null, deviceId)
 
     /** 플레이리스트 안에서 재생한다. 곡이 끝나면 플레이리스트의 다음 곡으로 이어진다. */
-    suspend fun playInContext(contextUri: String, trackUri: String, deviceId: String? = null) = play(
+    suspend fun playInContext(contextUri: String, trackUri: String, deviceId: String? = null, positionMs: Long = 0) = play(
         buildJsonObject {
             put("context_uri", contextUri)
             putJsonObject("offset") { put("uri", trackUri) }
+            if (positionMs > 0) put("position_ms", positionMs)
         },
         deviceId,
     )

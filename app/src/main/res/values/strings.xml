@@ -229,6 +229,8 @@
     <string name="release_album">New album: %1$s</string>
     <string name="words_title">Word-by-word reading</string>
     <string name="words_unknown">Unknown</string>
+    <string name="resume_at">Resume · %1$s %2$s</string>
+    <string name="resume_gone">That song is no longer in this list, so it can’t be resumed.</string>
     <plurals name="songs">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

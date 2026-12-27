@@ -90,7 +90,7 @@ fun rememberPosition(track: NowPlaying): Long {
     return track.positionAt(now)
 }
 
-private fun formatTime(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+fun formatTime(ms: Long): String = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
 
 @Composable
 fun ProgressTrack(fraction: Float, height: Dp, modifier: Modifier = Modifier) = Box(

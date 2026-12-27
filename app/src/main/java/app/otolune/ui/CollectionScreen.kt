@@ -23,7 +23,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import app.otolune.R
 import app.otolune.spotify.Track
 import app.otolune.text
-import androidx.compose.runtime.getValue
 
 /** 표지가 거의 다 올라갔을 때 위쪽 막대를 보인다. */
 private val BAR_START = 220.dp
@@ -218,6 +219,18 @@ private fun CollectionInfo(model: AppViewModel, heading: Heading, tracks: PagedL
             model.playCollection(tracks.items, heading.uri, shuffle = true)
         }
     }
+    ResumeButton(model, heading.uri)
+}
+
+/** 이 목록에서 듣던 자리부터 튼다. 지금 그 곡을 듣고 있으면 보이지 않는다. */
+@Composable
+private fun ResumeButton(model: AppViewModel, contextUri: String?) {
+    val points by model.resume.points.collectAsState()
+    val current by model.playback.state.collectAsState()
+    val point = points[contextUri] ?: return
+    if (current?.isPlaying == true && current?.uri == point.trackUri) return
+    val label = stringResource(R.string.resume_at, point.title, formatTime(point.positionMs))
+    HeaderButton(R.drawable.ic_history, label, enabled = true, Modifier.fillMaxWidth().padding(top = 10.dp)) { model.resume(point) }
 }
 
 @Composable

@@ -7,6 +7,7 @@ import app.otolune.Message
 import app.otolune.R
 import app.otolune.UserException
 import app.otolune.spotify.Device
+import app.otolune.spotify.PlaybackResponse
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.spotify.SpotifyException
@@ -56,6 +57,14 @@ class PlaybackRepository(
             NowPlaying.choose(phoneState, webState, SystemClock.elapsedRealtime())
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
+    private val _place = MutableStateFlow<PlayPlace?>(null)
+
+    /** 이 앱에서 다음 곡에 넣은 곡들. */
+    private val queued = MutableStateFlow<Set<String>>(emptySet())
+
+    /** 마지막으로 확인한 곡과 그 곡이 든 목록. 휴대폰 세션은 목록을 알려 주지 않아 Web API 로만 안다. */
+    val place: StateFlow<PlayPlace?> = _place.asStateFlow()
+
     /** 곡 URI → 좋아요 여부. 아직 모르는 곡은 없다. */
     val liked: StateFlow<Map<String, Boolean>> = _liked.asStateFlow()
     val notices: SharedFlow<Notice> = _notices.asSharedFlow()
@@ -72,10 +81,21 @@ class PlaybackRepository(
                 quietly { loadLiked(listOf(uri)) }
             }
         }
+        // 앱을 닫고 들어도 듣던 자리를 알 수 있게, 곡이 바뀌면 한 번 묻는다.
+        scope.launch {
+            state.map { it?.uri?.takeIf { _ -> it.isPlaying } }.distinctUntilChanged().collectLatest { uri ->
+                if (uri == null) return@collectLatest
+                // 같은 곡을 다른 목록에서 다시 틀 수 있으므로 앞 곡의 장소는 남겨 두지 않는다.
+                if (_place.value?.trackUri != uri) moveTo(null)
+                delay(PLACE_DELAY_MS)
+                if (_place.value?.trackUri != uri) quietly { refresh() }
+            }
+        }
         scope.launch {
             auth.isLoggedIn.collect { isLoggedIn ->
                 if (!isLoggedIn) {
                     web.value = null
+                    _place.value = null
                     _liked.value = emptyMap()
                 }
             }
@@ -114,7 +134,20 @@ class PlaybackRepository(
             val response = api.playback()
             // 묻는 사이에 조작했거나 로그아웃했으면 이 응답은 이미 옛 상태다.
             web.update { if (it !== before || !auth.isLoggedIn.value) it else NowPlaying.fromWeb(response, askedAt) }
+            if (auth.isLoggedIn.value) moveTo(placeOf(response))
         }
+    }
+
+    private fun moveTo(place: PlayPlace?) {
+        val left = _place.value?.trackUri
+        if (left != null && left != place?.trackUri) queued.update { it - left }
+        _place.value = place
+    }
+
+    /** 다음 곡에 넣어 둔 곡이 나오는 동안에도 Spotify 는 원래 듣던 목록을 알려 준다. 그런 곡은 목록에 든 곡으로 보지 않는다. */
+    private fun placeOf(response: PlaybackResponse?): PlayPlace? = response?.item?.let { track ->
+        val isInContext = !track.isLocal && track.uri !in queued.value
+        PlayPlace(track.uri, response.context?.takeIf { isInContext && it.type in SEEKABLE_CONTEXTS }?.uri)
     }
 
     fun refreshInBackground() {
@@ -275,6 +308,27 @@ class PlaybackRepository(
         refresh()
     }
 
+    /** 듣던 자리부터 튼다. 그 곡이 이제 목록에 없으면 false 다. */
+    suspend fun resume(point: ResumePoint): Boolean {
+        var isPlayed = true
+        reporting {
+            onSomeDevice(canWake = true) { device ->
+                isPlayed = try {
+                    api.playInContext(point.contextUri, point.trackUri, device, point.positionMs)
+                    true
+                } catch (e: SpotifyException) {
+                    // 요청 한도나 서버 오류로 듣던 자리를 잊지 않게, 곡을 찾지 못한 응답만 가린다.
+                    if (e.reason == SpotifyApi.NO_ACTIVE_DEVICE || e.status !in GONE_STATUSES) throw e
+                    false
+                }
+            }
+            if (!isPlayed) return@reporting
+            delay(SETTLE_MS)
+            refresh()
+        }
+        return isPlayed
+    }
+
     /** 다음 곡 목록의 한 곡으로 바로 넘어간다. 듣던 플레이리스트·앨범이 있으면 그 안에서 이어진다. */
     suspend fun playUpNext(uri: String) = reporting {
         val context = api.playback()?.context?.takeIf { it.type in SEEKABLE_CONTEXTS }
@@ -308,6 +362,7 @@ class PlaybackRepository(
 
     suspend fun addToQueue(track: Track) = reporting {
         onSomeDevice { device -> api.addToQueue(track.uri, device) }
+        queued.update { it + track.uri }
         announce(Message(R.string.queue_added, track.name))
     }
 
@@ -386,6 +441,8 @@ class PlaybackRepository(
     }
 
     private companion object {
+        val GONE_STATUSES = setOf(400, SpotifyApi.HTTP_NOT_FOUND)
+        const val PLACE_DELAY_MS = 3_000L
         const val LIKED_RETRY_MS = 5_000L
         const val PAUSE_TRIES = 3
         const val PAUSE_RETRY_MS = 2_000L

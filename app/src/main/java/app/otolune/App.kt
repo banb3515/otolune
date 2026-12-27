@@ -12,6 +12,8 @@ import app.otolune.library.SearchHistory
 import app.otolune.playback.NotificationPlayer
 import app.otolune.playback.PhoneSession
 import app.otolune.playback.PlaybackRepository
+import app.otolune.playback.ResumeBook
+import app.otolune.playback.ResumeTracker
 import app.otolune.playback.SleepTimer
 import app.otolune.playback.SpotifyWaker
 import app.otolune.reading.JapaneseReader
@@ -45,6 +47,7 @@ class App : Application() {
         graph.widgetUpdater.start()
         graph.notificationPlayer.start()
         graph.sleepTimer.start()
+        ResumeTracker(graph.resume).start(graph.scope, graph.playback)
         publishShortcuts(this)
         graph.scope.launch { graph.releases.artists.map { it.isNotEmpty() }.distinctUntilChanged().collect { scheduleReleaseCheck(this@App, it) } }
     }
@@ -89,6 +92,7 @@ class AppGraph(private val context: Context) {
     }
     val libraryIndex = LibraryIndex(pronunciation)
     val karaoke = KaraokeBook(KaraokeSource(http), KaraokeMatcher(pronunciation::allReadings), settings("karaoke"))
+    val resume = ResumeBook(settings("resume"))
     val searchHistory = SearchHistory(settings("search_history"))
     val sleepTimer = SleepTimer(context, settings("sleep_timer"), scope, playback)
     val library = LibraryOptions(settings("library"))

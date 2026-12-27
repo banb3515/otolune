@@ -18,6 +18,7 @@ import app.otolune.R
 import app.otolune.UserException
 import app.otolune.library.TrackSource
 import app.otolune.playback.NowPlaying
+import app.otolune.playback.ResumePoint
 import app.otolune.reading.ReadingBackup
 import app.otolune.spotify.Album
 import app.otolune.spotify.Artist
@@ -59,6 +60,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val updates = graph.updates
     val karaoke = graph.karaoke
     val releases = graph.releases
+    val resume = graph.resume
 
     var tab by mutableStateOf(Tab.HOME)
         private set
@@ -402,6 +404,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (offset + SpotifyApi.SEARCH_PAGE_SIZE >= MAX_SEARCH_RESULTS) page.copy(next = null) else page
             }.also { it.loadMore() }
         }
+    }
+
+    fun resume(point: ResumePoint) = launch {
+        var next: ResumePoint? = point
+        while (next != null) {
+            if (playback.resume(next)) return@launch
+            resume.remove(next)
+            next = resume.points.value[point.contextUri]
+        }
+        playback.announce(Message(R.string.resume_gone))
     }
 
     /** 검색 화면을 열어 둔 동안 보관함의 곡을 읽는다. 남이 만든 플레이리스트의 곡은 Spotify 가 주지 않는다. */

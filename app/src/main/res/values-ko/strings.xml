@@ -227,6 +227,8 @@
     <string name="release_album">새 앨범: %1$s</string>
     <string name="words_title">단어별 읽기</string>
     <string name="words_unknown">알 수 없음</string>
+    <string name="resume_at">이어 듣기 · %1$s %2$s</string>
+    <string name="resume_gone">듣던 곡이 이제 목록에 없어 이어 들을 수 없습니다.</string>
     <plurals name="songs">
         <item quantity="other">%1$d곡</item>
     </plurals>
