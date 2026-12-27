@@ -57,6 +57,17 @@ class PronunciationStore(
         return find(title, _script.value)
     }
 
+    /** 제목을 단어로 나눈 풀이. 고쳤거나 정해 둔 발음과 어긋나면 틀린 풀이이므로 나누지 않는다. */
+    suspend fun words(title: String): List<WordReading> = withContext(Dispatchers.Default) {
+        val script = _script.value
+        val words = reader.words(title, script)
+        val fixed = edits[editKey(title, script)] ?: reader.fixed(title, script) ?: return@withContext words
+        val isSame = lettersOf(words.joinToString("") { it.reading.orEmpty() }) == lettersOf(fixed)
+        if (isSame) words else listOf(WordReading(JapaneseReader.japanesePart(title), kana = null, reading = fixed))
+    }
+
+    private fun lettersOf(text: String): String = text.filter { it.isLetter() }.lowercase()
+
     /** 찾기에 쓸 발음. 화면에 무엇을 보이든 한글과 로마자를 모두 준다. */
     suspend fun allReadings(title: String): List<String> =
         if (JapaneseReader.hasJapanese(title)) ReadingScript.entries.mapNotNull { find(title, it) } else emptyList()

@@ -4,6 +4,9 @@ import com.atilika.kuromoji.ipadic.Token
 import com.atilika.kuromoji.ipadic.Tokenizer
 import java.text.Normalizer
 
+/** 제목 속의 단어 하나. 읽는 법을 모르면 kana 와 reading 이 null 이다. */
+data class WordReading(val text: String, val kana: String?, val reading: String?)
+
 /** 발음을 적는 글자. */
 enum class ReadingScript { HANGUL, ROMAJI }
 
@@ -43,6 +46,41 @@ class JapaneseReader {
         return overrides[source]?.get(script) ?: convert(source, script)
     }
 
+    /** 예외 사전에 정해 둔 발음. */
+    fun fixed(title: String, script: ReadingScript): String? = overrides[japanesePart(title)]?.get(script)
+
+    /** 제목을 단어로 나눠 하나씩 읽는다. 문장 부호와 영어는 뺀다. */
+    fun words(title: String, script: ReadingScript): List<WordReading> {
+        val groups = mutableListOf<MutableList<Token>>()
+        var previous: Token? = null
+        for (token in tokenizer.tokenize(japanesePart(title))) {
+            if (!KANA.containsMatchIn(token.surface) && !KANJI.containsMatchIn(token.surface)) {
+                previous = null
+                continue
+            }
+            if (previous != null && attachesInRomaji(token, previous)) groups.last().add(token) else groups.add(mutableListOf(token))
+            previous = token
+        }
+        return groups.map { tokens ->
+            val spoken = tokens.joinToString("") { soundOf(it) }
+            val spelled = tokens.joinToString("") { known(it.reading) ?: it.surface }
+            WordReading(
+                text = tokens.joinToString("") { it.surface },
+                kana = spelled.takeUnless(KANJI::containsMatchIn)?.let(::toHiragana),
+                reading = spoken.takeUnless(KANJI::containsMatchIn)?.let {
+                    if (script == ReadingScript.HANGUL) KanaToHangul.convert(it) else KanaToRomaji.convert(it)
+                },
+            )
+        }
+    }
+
+    private fun soundOf(token: Token): String = known(token.pronunciation) ?: known(token.reading) ?: token.surface
+
+    private fun known(reading: String?): String? = reading?.takeIf { it.isNotEmpty() && it != "*" }
+
+    private fun toHiragana(kana: String): String =
+        kana.map { if (it in KATAKANA_WITH_HIRAGANA) it - KANA_GAP else it }.joinToString("")
+
     private fun convert(source: String, script: ReadingScript): String? {
         val isRomaji = script == ReadingScript.ROMAJI
         val out = StringBuilder()
@@ -70,8 +108,7 @@ class JapaneseReader {
                 previous = null
                 continue
             }
-            val kana = listOf(token.pronunciation, token.reading).firstOrNull { !it.isNullOrEmpty() && it != "*" }
-                ?: surface
+            val kana = soundOf(token)
             if (KANJI.containsMatchIn(kana)) return null
             if (previous != null && !(if (isRomaji) attachesInRomaji(token, previous) else attaches(token, previous))) {
                 flush()
@@ -130,6 +167,8 @@ class JapaneseReader {
         private val KANA = Regex("[\u3041-\u3096\u30a1-\u30fa]")
         private val HANGUL = Regex("[가-힣]")
         private val KATAKANA_ONLY = Regex("[\u30a1-\u30faー]+")
+        private val KATAKANA_WITH_HIRAGANA = 'ァ'..'ヶ'
+        private const val KANA_GAP = 'ァ' - 'ぁ'
         private val KANA_ONLY = Regex("[\u3041-\u3096\u30a1-\u30faー]+")
         private val SPACES = Regex("""\s+""")
         private val WHOLE_TITLE_WITH_READING = Regex("^[\u3400-\u9fff々]+\\(([\u3041-\u3096ー]+)\\)$")
@@ -144,6 +183,8 @@ class JapaneseReader {
         private val PUNCTUATION = mapOf(
             '、' to ", ", '。' to ". ", '・' to "·", '「' to "‘", '」' to "’", '『' to "‘", '』' to "’", '〜' to "~",
         )
+
+        fun hasKanji(text: String): Boolean = KANJI.containsMatchIn(text)
 
         fun hasJapanese(text: String): Boolean =
             (KANA.containsMatchIn(text) || KANJI.containsMatchIn(text)) && !HANGUL.containsMatchIn(text)

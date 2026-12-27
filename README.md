@@ -47,6 +47,7 @@
 - **Duplicate cleanup.** The playlist editor finds songs added more than once and keeps one copy of those you choose.
 - **Select several songs.** Add, move, or remove many songs at once.
 - **New release alerts.** Checks once a day and notifies you when artists you choose release an album or single.
+- **Word-by-word reading.** Tap a title on the player screen to see how each word is read.
 - **Sleep timer.** Pauses the music after 5 minutes to 2 hours, a time you set, or when the current song ends, with an optional fade-out.
 - **Volume of other devices.** Change the volume of a computer or speaker from the device list, if it allows it.
 - **Quick access.** A Quick Settings tile to play or pause, and an app icon shortcut that plays your liked songs.

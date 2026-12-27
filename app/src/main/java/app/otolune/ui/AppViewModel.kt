@@ -70,6 +70,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** 노래방 번호 창을 연 곡. */
     var karaokeTarget by mutableStateOf<KaraokeTarget?>(null)
 
+    /** 단어별 풀이를 연 제목. */
+    var wordsTitle by mutableStateOf<String?>(null)
+
     /** 플레이리스트에 넣으려고 고르는 중인 곡. */
     var adding by mutableStateOf<PendingAdd?>(null)
     var repeating by mutableStateOf<PendingRepeat?>(null)

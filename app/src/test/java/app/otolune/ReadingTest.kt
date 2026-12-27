@@ -34,6 +34,28 @@ class ReadingTest {
     }
 
     @Test
+    fun `제목을 단어로 나눠 읽는다`() {
+        fun words(title: String, script: ReadingScript = ReadingScript.HANGUL) =
+            reader.words(title, script).map { listOf(it.text, it.kana, it.reading) }
+        assertEquals(listOf(listOf("夜", "よる", "요루"), listOf("に", "に", "니"), listOf("駆ける", "かける", "카케루")), words("夜に駆ける"))
+        assertEquals(listOf("yoru", "ni", "kakeru"), words("夜に駆ける (Into The Night)", ReadingScript.ROMAJI).map { it[2] })
+        assertEquals(listOf(listOf("東京", "とうきょう", "토쿄")), words("東京 - Live"))
+        assertEquals(emptyList<Any>(), words("Lemon"))
+    }
+
+    @Test
+    fun `정해 둔 발음과 어긋나는 풀이는 보이지 않는다`() = runBlocking {
+        val store = PronunciationStore(reader, MemorySettings(), MemorySettings()) { ReadingScript.HANGUL }
+        suspend fun words(title: String) = store.words(title).map { it.text to it.reading }
+        assertEquals(listOf("延々" to "엔엔"), words("延々"))
+        assertEquals(3, words("夜に駆ける").size)
+        store.edit("夜に駆ける", "요루니 카케루")
+        assertEquals("띄어쓰기만 다르면 그대로 나눈다", 3, words("夜に駆ける").size)
+        store.edit("夜に駆ける", "밤을 달리다")
+        assertEquals(listOf("夜に駆ける" to "밤을 달리다"), words("夜に駆ける"))
+    }
+
+    @Test
     fun `자주 틀리는 가수 이름을 바로 읽는다`() {
         check("須田景凪" to "스다 케이나", "米津玄師" to "요네즈 켄시", "藤井風" to "후지이 카제", "菅田将暉" to "스다 마사키")
         check("須田景凪" to "Suda Keina", "米津玄師" to "Yonezu Kenshi", script = ReadingScript.ROMAJI)

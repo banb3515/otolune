@@ -194,24 +194,29 @@ private fun PlayerTitles(model: AppViewModel, track: NowPlaying) = Row(
         label = "titles",
     ) { (title, artist) ->
         val shown = remember(track.uri) { track.asTrack() }
-        TitleLines(title, artist, onArtist = shown?.let { { name -> model.openArtistOf(it, name) } })
+        TitleLines(title, artist, onTitle = { model.wordsTitle = title }, onArtist = shown?.let { { name -> model.openArtistOf(it, name) } })
     }
     val uri = track.uri
     val isLiked = liked[uri]
     if (uri != null && isLiked != null) LikeIcon(isLiked, iconSize = 28.dp) { model.toggleLike(uri) }
 }
 
+/** 발음이 있는 제목은 누르면 단어별 풀이가 열린다. */
 @Composable
-private fun TitleLines(title: String, artist: String, onArtist: ((String) -> Unit)?) = Column(Modifier.animateContentSize()) {
-    Text(title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-    rememberReading(title)?.let {
-        Text(
-            it,
-            Modifier.basicMarquee(),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-        )
+private fun TitleLines(title: String, artist: String, onTitle: () -> Unit, onArtist: ((String) -> Unit)?) = Column(Modifier.animateContentSize()) {
+    val reading = rememberReading(title)
+    val open = if (reading == null) Modifier else Modifier.pressable(pressedScale = 0.98f, onClickLabel = stringResource(R.string.words_title), onClick = onTitle)
+    Column(open) {
+        Text(title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+        reading?.let {
+            Text(
+                it,
+                Modifier.basicMarquee(),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+        }
     }
     Text(
         artistsWithReading(artist, onArtist),

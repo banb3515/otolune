@@ -73,6 +73,7 @@ fun TrackMenus(model: AppViewModel, onLogin: () -> Unit) {
         }
     }
     model.karaokeTarget?.let { target -> GlassSheet(onDismiss = { model.karaokeTarget = null }) { KaraokeSheet(model, target) } }
+    model.wordsTitle?.let { title -> GlassSheet(onDismiss = { model.wordsTitle = null }) { WordsSheet(title) } }
     model.adding?.let { add ->
         GlassSheet(onDismiss = { model.adding = null }) { PlaylistPicker(model, add) { model.adding = null } }
     }
@@ -149,6 +150,7 @@ private fun TrackMenuContent(model: AppViewModel, menu: TrackMenu, onEdit: (Stri
         Entry(R.drawable.ic_person, stringResource(R.string.go_to_artist), titleWithReading(artist.name)) { model.openArtist(artist) }
     }
     if (JapaneseReader.hasJapanese(track.name)) {
+        if (reading != null) Entry(R.drawable.ic_words, stringResource(R.string.words_title)) { model.wordsTitle = track.name }
         Entry(R.drawable.ic_edit, stringResource(R.string.edit_reading)) { onEdit(track.name) }
         Entry(R.drawable.ic_copy, stringResource(R.string.copy_title)) {
             val text = if (reading == null) track.name else "${track.name} ($reading)"
