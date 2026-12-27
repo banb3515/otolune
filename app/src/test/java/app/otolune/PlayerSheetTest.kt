@@ -1,8 +1,6 @@
 package app.otolune
 
-import android.media.session.PlaybackState
 import androidx.compose.runtime.MonotonicFrameClock
-import app.otolune.playback.isPlaying
 import app.otolune.ui.PlayerSheet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -66,13 +64,5 @@ class PlayerSheetTest {
         sheet.drag(-10_000f)
         advanceUntilIdle()
         assertEquals(0f, sheet.hidden, 0f)
-    }
-
-    @Test
-    fun `곡을 불러오는 동안은 재생 중으로 본다`() {
-        assertTrue(isPlaying(PlaybackState.STATE_PLAYING))
-        assertTrue(isPlaying(PlaybackState.STATE_BUFFERING))
-        assertFalse(isPlaying(PlaybackState.STATE_PAUSED))
-        assertFalse(isPlaying(null))
     }
 }

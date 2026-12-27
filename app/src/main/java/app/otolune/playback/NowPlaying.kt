@@ -16,6 +16,8 @@ data class NowPlaying(
     /** positionMs 를 잰 시각. 부팅 후 흐른 시간(elapsedRealtime) 기준이다. */
     val measuredAt: Long = 0,
     val isPlaying: Boolean = false,
+    /** 재생하려고 곡을 불러오는 중이다. 이때도 isPlaying 은 true 다. */
+    val isLoading: Boolean = false,
     val artUrl: String? = null,
     val art: Bitmap? = null,
     val shuffle: Boolean? = null,
@@ -27,7 +29,7 @@ data class NowPlaying(
     val deviceVolume: Int? = null,
 ) {
     fun positionAt(now: Long): Long {
-        val elapsed = if (isPlaying) (now - measuredAt).coerceAtLeast(0) else 0
+        val elapsed = if (isPlaying && !isLoading) (now - measuredAt).coerceAtLeast(0) else 0
         val upper = if (durationMs > 0) durationMs else Long.MAX_VALUE
         return (positionMs + elapsed).coerceIn(0, upper)
     }

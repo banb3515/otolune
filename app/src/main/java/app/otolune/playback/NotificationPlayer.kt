@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
 
@@ -53,6 +54,9 @@ class NotificationPlayer(
     /** 사용자가 밀어서 지웠으면 다시 재생할 때까지 띄우지 않는다. */
     private var isDismissed = false
 
+    /** 마지막으로 재생을 알린 뒤 Spotify 가 곡을 다시 불러왔다. */
+    private var hasReloaded = false
+
     val isEnabled: StateFlow<Boolean> = _isEnabled.asStateFlow()
 
     fun setEnabled(isEnabled: Boolean) {
@@ -77,9 +81,9 @@ class NotificationPlayer(
                 val uri = phoneTrack?.uri ?: merged?.uri?.takeIf { merged.isSameTrack(phoneTrack) }
                 if (phoneTrack?.isPlaying == true) isDismissed = false
                 phoneTrack?.takeIf { isEnabled && !isDismissed }?.copy(uri = uri) to liked[uri]
-            }.collectLatest { (track, isLiked) ->
-                // 곡이 바뀌는 동안 정보가 여러 번 나뉘어 온다. 그때마다 알리면 시스템이 일부를 버려서, 잠잠해진 뒤 한 번만 알린다.
-                if (shown != null) delay(SETTLE_MS)
+            }.distinctUntilChanged().collectLatest { (track, isLiked) ->
+                if (track?.isLoading == true) hasReloaded = true
+                shown?.let { delay(settleMs(it.track, track, hasReloaded)) }
                 if (track == null) hide() else show(track, isLiked)
             }
         }
@@ -98,7 +102,7 @@ class NotificationPlayer(
 
     private fun NowPlaying.paused(): NowPlaying {
         val now = SystemClock.elapsedRealtime()
-        return copy(isPlaying = false, positionMs = positionAt(now), measuredAt = now)
+        return copy(isPlaying = false, isLoading = false, positionMs = positionAt(now), measuredAt = now)
     }
 
     /** 미디어 세션이 붙은 알림은 Android 13 이상에서도 알림 권한 없이 표시된다. */
@@ -113,7 +117,15 @@ class NotificationPlayer(
         val isSameCard = before != null && before.title == next.title && before.track.artist == track.artist &&
             before.track.art === track.art && before.track.durationMs == track.durationMs
         if (!isSameCard) session.setMetadata(metadataOf(next))
+        // 시스템은 방금 재생을 시작한 플레이어를 앞에 둔다. 같은 곡을 처음부터 틀면 우리는 달라진 것이 없어
+        // Spotify 뒤로 밀리므로, 불러오는 중을 거쳐 Spotify 보다 늦게 재생을 시작한다.
+        val isStarting = track.isPlaying && !track.isLoading
+        if (isStarting && hasReloaded && before != null && !before.track.isLoading) {
+            session.setPlaybackState(stateOf(next.copy(track = track.copy(isLoading = true))))
+            delay(SETTLE_MS)
+        }
         session.setPlaybackState(stateOf(next))
+        if (!track.isLoading) hasReloaded = false
         // 재생 위치만 바뀌었으면 알림은 그대로 둔다.
         if (!isSameCard || before.track.isPlaying != track.isPlaying) manager.notify(ID, notificationOf(next, session))
         shown = next
@@ -163,10 +175,9 @@ class NotificationPlayer(
 
     private fun stateOf(shown: Shown): PlaybackState {
         val track = shown.track
-        val state = if (track.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
         val builder = PlaybackState.Builder()
             .setActions(ACTIONS)
-            .setState(state, track.positionMs, if (track.isPlaying) 1f else 0f, track.measuredAt)
+            .setState(sessionState(track), track.positionMs, if (track.isPlaying && !track.isLoading) 1f else 0f, track.measuredAt)
         if (shown.isLiked != null) {
             val icon = if (shown.isLiked) R.drawable.ic_heart else R.drawable.ic_heart_outline
             builder.addCustomAction(LIKE, context.getString(if (shown.isLiked) R.string.unlike else R.string.like), icon)
@@ -198,7 +209,6 @@ class NotificationPlayer(
         const val TAG = "OtolunePlayer"
         const val CHANNEL = "player"
         const val ID = 1
-        const val SETTLE_MS = 100L
         const val LIKE = "like"
         const val DISMISSED = "app.otolune.PLAYER_DISMISSED"
         const val ENABLED = "enabled"
@@ -206,4 +216,28 @@ class NotificationPlayer(
         const val ACTIONS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO
     }
+}
+
+fun sessionState(track: NowPlaying): Int = when {
+    track.isLoading -> PlaybackState.STATE_BUFFERING
+    track.isPlaying -> PlaybackState.STATE_PLAYING
+    else -> PlaybackState.STATE_PAUSED
+}
+
+private const val SETTLE_MS = 100L
+private const val PAUSE_MS = 300L
+private const val RAISE_MS = 600L
+
+/**
+ * 알림창을 고치기 전에 기다리는 시간. 곡이 바뀌는 동안 정보가 여러 번 나뉘어 와서 잠잠해진 뒤 한 번만 알린다.
+ *
+ * 시스템은 마지막에 바뀐 플레이어를 앞에 두는데, Spotify 가 바뀌고 그 카드가 다 만들어지기까지 0.3초쯤 걸린다.
+ * 그보다 먼저 바꾸면 발음이 없는 Spotify 플레이어가 다시 앞으로 나오므로 넉넉히 기다린다.
+ */
+fun settleMs(before: NowPlaying, now: NowPlaying?, hasReloaded: Boolean): Long = when {
+    now == null || now.isLoading -> SETTLE_MS
+    !now.isPlaying -> if (before.isPlaying) PAUSE_MS else SETTLE_MS
+    hasReloaded || !before.isPlaying || before.isLoading -> RAISE_MS
+    !now.isSameTrack(before) || now.art !== before.art -> RAISE_MS
+    else -> SETTLE_MS
 }
