@@ -87,6 +87,7 @@ dependencies {
     implementation("androidx.browser:browser:1.10.0")
     implementation("androidx.palette:palette-ktx:1.1.0")
     implementation("androidx.glance:glance-appwidget:1.2.0")
+    implementation("androidx.work:work-runtime:2.11.0")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")

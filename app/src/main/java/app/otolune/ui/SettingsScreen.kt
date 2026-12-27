@@ -92,6 +92,7 @@ fun SettingsScreen(model: AppViewModel, isFirstRun: Boolean, onLogin: () -> Unit
         ReadingSection(model)
         KaraokeSection(model)
         NotificationSection(model)
+        ReleaseSection(model)
         SessionSection(model)
         WidgetSection()
         VersionSection(model, onOpenWeb)
@@ -302,6 +303,19 @@ private fun NotificationSection(model: AppViewModel) {
         isEnabled,
         model.notificationPlayer::setEnabled,
     )
+}
+
+@Composable
+private fun ReleaseSection(model: AppViewModel) {
+    val artists by model.releases.artists.collectAsState()
+    Section(stringResource(R.string.releases_title), stringResource(R.string.releases_description)) {
+        artists.forEach { artist ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(titleWithReading(artist.name), Modifier.weight(1f))
+                ActionIcon(R.drawable.ic_close, stringResource(R.string.releases_turn_off), iconSize = 20.dp) { model.releases.unwatch(artist.id) }
+            }
+        }
+    }
 }
 
 @Composable

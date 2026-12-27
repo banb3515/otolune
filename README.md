@@ -43,6 +43,7 @@
 - **Notification player.** Shows the reading next to the title, and stays, paused, after Spotify closes. Press play there and Spotify wakes up and picks up where you left off.
 - **Double-tap to like.** On the player screen, double-tap the cover to like a song, or swipe it to skip.
 - **Karaoke numbers.** Shows the TJ and KY numbers for Korean karaoke rooms on the player screen and in the song menu. Off by default; turn it on in settings.
+- **New release alerts.** Checks once a day and notifies you when artists you choose release an album or single.
 - **Sleep timer.** Pauses the music after 5 minutes to 2 hours, a time you set, or when the current song ends, with an optional fade-out.
 - **Volume of other devices.** Change the volume of a computer or speaker from the device list, if it allows it.
 - **Quick access.** A Quick Settings tile to play or pause, and an app icon shortcut that plays your liked songs.

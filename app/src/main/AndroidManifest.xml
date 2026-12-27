@@ -4,6 +4,8 @@
     <!-- 재생 타이머가 정한 시각에 음악을 멈춘다. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+    <!-- 고른 가수의 신곡을 알린다. 알림을 켤 때 묻는다. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <queries>
         <package android:name="com.spotify.music"/>
     </queries>

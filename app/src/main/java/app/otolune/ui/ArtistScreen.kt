@@ -1,5 +1,9 @@
 package app.otolune.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,12 +24,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +39,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.otolune.R
+import app.otolune.release.canNotify
 import app.otolune.spotify.Album
+import app.otolune.spotify.Artist
 
 private val PHOTO = 168.dp
 private val CELL = 150.dp
@@ -80,7 +88,25 @@ fun ArtistScreen(model: AppViewModel, page: Detail.ArtistPage) {
             items(albums.items) { album -> AlbumCard(album, Modifier.animateItem()) { model.openAlbum(album) } }
             item(span = { GridItemSpan(maxLineSpan) }) { ListFooter(albums, stringResource(R.string.albums_empty)) }
         }
-        CollectionBar(artist.name, tint, hasBar, model::goBack)
+        CollectionBar(artist.name, tint, hasBar, model::goBack) { ReleaseBell(model, artist) }
+    }
+}
+
+/** 이 가수의 신곡 알림을 켜고 끈다. 알림 권한은 켤 때 묻는다. */
+@Composable
+private fun ReleaseBell(model: AppViewModel, artist: Artist) {
+    val watched by model.releases.artists.collectAsState()
+    val context = LocalContext.current
+    val turnOn = { if (canNotify(context)) model.watchReleases(artist) else model.warnNotificationsBlocked() }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { turnOn() }
+    val id = artist.id ?: return
+    if (watched.any { it.id == id }) {
+        ActionIcon(R.drawable.ic_bell_on, stringResource(R.string.releases_turn_off), iconSize = 22.dp) { model.releases.unwatch(id) }
+        return
+    }
+    ActionIcon(R.drawable.ic_bell, stringResource(R.string.releases_turn_on), iconSize = 22.dp) {
+        val mustAsk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !canNotify(context)
+        if (mustAsk) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else turnOn()
     }
 }
 

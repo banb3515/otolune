@@ -17,6 +17,8 @@ import app.otolune.playback.SpotifyWaker
 import app.otolune.reading.JapaneseReader
 import app.otolune.reading.PronunciationStore
 import app.otolune.reading.ReadingScript
+import app.otolune.release.ReleaseWatcher
+import app.otolune.release.scheduleReleaseCheck
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.update.UpdateChecker
@@ -25,6 +27,9 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 class App : Application() {
@@ -40,6 +45,7 @@ class App : Application() {
         graph.notificationPlayer.start()
         graph.sleepTimer.start()
         publishShortcuts(this)
+        graph.scope.launch { graph.releases.artists.map { it.isNotEmpty() }.distinctUntilChanged().collect { scheduleReleaseCheck(this@App, it) } }
     }
 
     /** 앱 언어가 바뀌면 화면은 시스템이 다시 그리지만, 위젯과 알림은 직접 고쳐야 한다. */
@@ -86,6 +92,7 @@ class AppGraph(private val context: Context) {
     val library = LibraryOptions(settings("library"))
     val notificationPlayer =
         NotificationPlayer(context, scope, phoneSession, playback, pronunciation, settings("notification_player"), waker)
+    val releases = ReleaseWatcher(settings("releases")) { artistId, group -> api.artistAlbums(artistId, 0, group).items.filterNotNull() }
     val updates = UpdateChecker(http, settings("updates"), BuildConfig.VERSION_NAME)
     val widgetUpdater = WidgetUpdater(context, scope, playback, pronunciation, auth, api, settings("widget"))
 }

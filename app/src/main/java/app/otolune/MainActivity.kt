@@ -24,16 +24,18 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.spotify.sdk.android.auth.AuthorizationClient
-import com.spotify.sdk.android.auth.AuthorizationRequest
-import com.spotify.sdk.android.auth.AuthorizationResponse
-import com.spotify.sdk.android.auth.PKCEInformation
 import app.otolune.playback.SPOTIFY_PACKAGE
+import app.otolune.release.ACTION_OPEN_ALBUM
+import app.otolune.release.releasedAlbum
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.ui.AppShell
 import app.otolune.ui.AppViewModel
 import app.otolune.ui.LocalPronunciation
 import app.otolune.ui.OtoluneTheme
+import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationRequest
+import com.spotify.sdk.android.auth.AuthorizationResponse
+import com.spotify.sdk.android.auth.PKCEInformation
 
 class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels()
@@ -64,7 +66,11 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent) {
         // 최근 앱 목록에서 다시 열 때는 바로가기를 누른 것이 아니다.
         val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (intent.action == ACTION_PLAY_LIKED && !isFromHistory) model.playLiked() else handleLogin(intent)
+        when {
+            intent.action == ACTION_PLAY_LIKED -> if (!isFromHistory) model.playLiked()
+            intent.action == ACTION_OPEN_ALBUM -> if (!isFromHistory) intent.releasedAlbum()?.let(model::openAlbum)
+            else -> handleLogin(intent)
+        }
     }
 
     override fun onResume() {

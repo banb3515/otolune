@@ -193,6 +193,14 @@
     <string name="karaoke_candidates">%1$d possible</string>
     <string name="karaoke_choose">Choose</string>
     <string name="karaoke_choose_hint">The artist name doesn’t match exactly. Choose the right song.</string>
+    <string name="releases_title">New releases</string>
+    <string name="releases_description">Checks once a day and notifies you when artists you choose release an album or single. Tap the bell on an artist’s page to add them.</string>
+    <string name="releases_turn_on">Notify me of new releases</string>
+    <string name="releases_turn_off">Turn off new release notifications</string>
+    <string name="releases_on">You’ll be notified of new releases from %1$s.</string>
+    <string name="releases_blocked">Allow notifications for Otolune in your phone’s settings.</string>
+    <string name="release_single">New single: %1$s</string>
+    <string name="release_album">New album: %1$s</string>
     <plurals name="songs">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

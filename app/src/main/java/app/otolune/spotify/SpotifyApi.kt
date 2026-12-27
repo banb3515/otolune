@@ -65,9 +65,9 @@ class SpotifyApi(
 
     suspend fun artist(id: String): Artist? = get("/artists/$id")
 
-    suspend fun artistAlbums(artistId: String, offset: Int): Page<Album> = get(
+    suspend fun artistAlbums(artistId: String, offset: Int, groups: String = "album,single"): Page<Album> = get(
         "/artists/$artistId/albums",
-        "include_groups" to "album,single", "limit" to ARTIST_ALBUMS_PAGE_SIZE, "offset" to offset,
+        "include_groups" to groups, "limit" to ARTIST_ALBUMS_PAGE_SIZE, "offset" to offset,
     ) ?: Page()
 
     suspend fun createPlaylist(name: String): Playlist {

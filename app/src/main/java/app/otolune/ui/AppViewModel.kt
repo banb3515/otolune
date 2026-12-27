@@ -56,6 +56,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val searchHistory = graph.searchHistory
     val updates = graph.updates
     val karaoke = graph.karaoke
+    val releases = graph.releases
 
     var tab by mutableStateOf(Tab.HOME)
         private set
@@ -277,6 +278,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun changeCount(playlistId: String, change: Int) = playlists.edit { list ->
         list.map { if (it.id == playlistId) it.copy(items = PlaylistSize(((it.trackCount ?: 0) + change).coerceAtLeast(0))) else it }
     }
+
+    fun watchReleases(artist: Artist) = launch {
+        orNotify { releases.watch(artist) } ?: return@launch
+        playback.announce(Message(R.string.releases_on, artist.name))
+    }
+
+    fun warnNotificationsBlocked() = playback.announce(Message(R.string.releases_blocked))
 
     fun addToQueue(track: Track) = launch { playback.addToQueue(track) }
 
