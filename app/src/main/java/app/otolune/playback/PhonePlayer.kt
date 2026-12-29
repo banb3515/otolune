@@ -1,6 +1,7 @@
 package app.otolune.playback
 
 import app.otolune.spotify.Device
+import app.otolune.spotify.PlaybackResponse
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyException
 import kotlinx.coroutines.delay
@@ -16,6 +17,9 @@ interface LocalSpotify {
 
     /** 재생될 때까지 잠깐 기다린다. 끝내 재생되지 않으면 false, 알 수 없으면 null 이다. */
     suspend fun awaitPlaying(): Boolean?
+
+    /** 듣던 곡을 이어 재생한다. 꺼져 있으면 화면을 열지 않고 깨운다. */
+    suspend fun resume(): Boolean
 
     /** 눈에 덜 띄는 방법부터 차례로 깨우며, attempt 가 true 를 돌려주면 멈춘다. canOpen 이면 마지막에 Spotify 화면을 잠깐 연다. */
     suspend fun wakeFor(canOpen: () -> Boolean, attempt: suspend () -> Boolean): Boolean
@@ -34,6 +38,15 @@ class PhonePlayer(private val api: SpotifyApi, private val spotify: LocalSpotify
         }
         onWaking()
         return spotify.wakeFor(canOpen) { tryOnPhone(command) }
+    }
+
+    /** 듣던 곡을 잇는다. 다른 기기에서 듣다 멈췄으면 그 기기에서, 아니면 이 휴대폰에서 튼다. current 는 방금 물은 상태다. */
+    suspend fun resume(current: PlaybackResponse?, onWaking: () -> Unit): Boolean {
+        val device = current?.device
+        val isElsewhere = device != null && device.isActive && device.name != spotify.deviceName
+        if (isElsewhere && isAccepted(null, api::resume)) return true
+        if (spotify.isAwake == false) onWaking()
+        return spotify.resume()
     }
 
     /** Spotify 를 깨워도 기기 목록에는 조금 늦게 나타난다. */

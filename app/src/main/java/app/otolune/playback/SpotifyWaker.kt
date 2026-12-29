@@ -39,6 +39,12 @@ class SpotifyWaker(private val context: Context, private val phone: PhoneSession
             .also { if (!it) Log.w(TAG, "Spotify 를 깨우지 못했습니다.") }
     }
 
+    override suspend fun resume(): Boolean {
+        val controls = phone.controls ?: return wake()
+        controls.play()
+        return waitForPlaying()
+    }
+
     override suspend fun wakeFor(canOpen: () -> Boolean, attempt: suspend () -> Boolean): Boolean = lock.withLock {
         val isPlayed = withTimeoutOrNull(WAKE_MS) {
             withContext(Dispatchers.Main) { wakeQuietly(attempt) || (canOpen() && openBriefly() && attempt()) }
@@ -120,14 +126,21 @@ class SpotifyWaker(private val context: Context, private val phone: PhoneSession
         return true
     }
 
-    private suspend fun waitForPlaying(): Boolean =
-        withTimeoutOrNull(PLAY_MS) { phone.state.first { it?.isPlaying == true } } != null
+    private suspend fun waitForPlaying(): Boolean {
+        if (!phone.hasPermission()) {
+            // 재생되는지 알 길이 없어, 켜질 만큼만 기다리고 된 것으로 본다.
+            delay(BLIND_MS)
+            return true
+        }
+        return withTimeoutOrNull(PLAY_MS) { phone.state.first { it?.isPlaying == true } } != null
+    }
 
     private companion object {
         const val TAG = "SpotifyWaker"
         const val CONNECT_MS = 5_000L
         const val PLAY_MS = 6_000L
         const val OPEN_MS = 2_000L
+        const val BLIND_MS = 3_000L
 
         /** 곡을 누른 사람이 기다려 줄 만한 시간. */
         const val WAKE_MS = 30_000L

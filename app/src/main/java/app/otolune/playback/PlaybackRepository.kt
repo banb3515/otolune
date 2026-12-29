@@ -194,17 +194,30 @@ class PlaybackRepository(
         }
     }
 
-    suspend fun togglePlay() = control(
-        onPhone = { if (state.value?.isPlaying == true) it.pause() else it.play() },
-        onWeb = {
-            val current = web.value
-            if (current?.isPlaying == true) api.pause() else onSomeDevice { device -> api.resume(device) }
-            web.value = current?.let {
-                val now = SystemClock.elapsedRealtime()
-                it.copy(isPlaying = !it.isPlaying, positionMs = it.positionAt(now), measuredAt = now)
-            }
-        },
-    )
+    /** 화면에 보이는 것과 반대로 바꾼다. 재생할 기기가 없으면 이 휴대폰의 Spotify 를 깨워 이어 재생한다. */
+    suspend fun togglePlay() {
+        val shouldPlay = state.value?.isPlaying != true
+        control(
+            onPhone = { if (shouldPlay) it.play() else it.pause() },
+            onWeb = {
+                // 앱이 막 켜졌거나 오래 쉬었으면 들고 있는 상태가 옛것일 수 있다.
+                val current = if (auth.isLoggedIn.value) api.playback() else null
+                if ((current?.isPlaying == true) != shouldPlay) setPlaying(current, shouldPlay)
+            },
+        )
+    }
+
+    private suspend fun setPlaying(current: PlaybackResponse?, shouldPlay: Boolean) {
+        if (!shouldPlay) {
+            api.pause()
+        } else if (!phonePlayer.resume(current, onWaking = { announce(Message(R.string.waking_spotify)) })) {
+            throw noDevice()
+        }
+        web.update {
+            val now = SystemClock.elapsedRealtime()
+            it?.copy(isPlaying = shouldPlay, positionMs = it.positionAt(now), measuredAt = now)
+        }
+    }
 
     /** 타이머가 끝났을 때 멈춘다. 휴대폰에서 재생 중이면 네트워크가 느리거나 끊겨도 바로 멈춘다. 멈추지 못했으면 false 다. */
     suspend fun pauseNow(): Boolean {
@@ -282,14 +295,6 @@ class PlaybackRepository(
         }
         api.setRepeat(next)
         web.update { it?.copy(repeat = next) }
-    }
-
-    /** 빠른 설정 타일처럼 화면 없이 누르는 곳에서 쓴다. 듣던 것이 없으면 Spotify 를 깨워 이어 재생한다. */
-    suspend fun togglePlayAnywhere() {
-        // 앱이 막 켜졌으면 PC 에서 듣는 중인지 아직 모른다.
-        if (state.value == null) quietly { refresh() }
-        if (state.value != null) return togglePlay()
-        if (!waker.wake()) notify(noDevice())
     }
 
     /** 앱 아이콘의 바로가기에서 쓴다. */

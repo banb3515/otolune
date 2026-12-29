@@ -18,10 +18,12 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.provideContent
 import app.otolune.App
 import app.otolune.playback.PlaybackRepository
+import app.otolune.playback.withToasts
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 위젯 하나가 놓인 크기에 맞춰 배치와 표지·버튼 크기가 저절로 바뀐다. */
 class PlayerWidget : GlanceAppWidget() {
@@ -91,14 +93,20 @@ class PlayerWidgetReceiver : GlanceAppWidgetReceiver() {
     }
 }
 
-abstract class PlaybackAction(private val command: suspend PlaybackRepository.() -> Unit) : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val graph = App.graph(context)
-        withContext(Dispatchers.Main) {
-            graph.phoneSession.start()
-            graph.playback.command()
-        }
+/** 시스템이 위젯 단추에 주는 시간은 10초쯤이라, 더 걸리는 일은 앱에서 이어 간다. */
+private const val ACTION_MS = 8_000L
+
+private suspend fun control(context: Context, command: suspend PlaybackRepository.() -> Unit) {
+    val graph = App.graph(context)
+    val job = graph.scope.launch {
+        graph.phoneSession.start()
+        graph.playback.withToasts(context.applicationContext, command)
     }
+    withTimeoutOrNull(ACTION_MS) { job.join() }
+}
+
+abstract class PlaybackAction(private val command: suspend PlaybackRepository.() -> Unit) : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) = control(context, command)
 }
 
 class TogglePlayAction : PlaybackAction({ togglePlay() })
@@ -106,11 +114,9 @@ class NextAction : PlaybackAction({ next() })
 
 class PreviousAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val graph = App.graph(context)
-        withContext(Dispatchers.Main) {
-            graph.widgetUpdater.markGoingBack()
-            graph.phoneSession.start()
-            graph.playback.previous()
+        control(context) {
+            App.graph(context).widgetUpdater.markGoingBack()
+            previous()
         }
     }
 }
@@ -137,7 +143,7 @@ class RefreshAction : ActionCallback {
 class PlayUpNextAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val uri = parameters[URI] ?: return
-        withContext(Dispatchers.Main) { App.graph(context).playback.playUpNext(uri) }
+        control(context) { playUpNext(uri) }
     }
 
     companion object {

@@ -4,6 +4,7 @@ import app.otolune.playback.LocalSpotify
 import app.otolune.playback.PhonePlayer
 import app.otolune.playback.phoneAmong
 import app.otolune.spotify.Device
+import app.otolune.spotify.PlaybackResponse
 import app.otolune.spotify.SpotifyApi
 import app.otolune.spotify.SpotifyAuth
 import app.otolune.spotify.SpotifyException
@@ -33,6 +34,7 @@ class PhonePlayerTest {
     private var isPlayingOnPc = false
     private var devices = PC_JSON
     private var activeDevice = PC_JSON
+    private var playCode = 404
     private var playError = "Resource not found"
 
     private val played = mutableListOf<String?>()
@@ -40,8 +42,13 @@ class PhonePlayerTest {
 
     private inner class FakeSpotify(override var isAwake: Boolean?, var isPlayable: Boolean = true) : LocalSpotify {
         var wakes = 0
+        var resumes = 0
         override val deviceName = PHONE
         override val isPlaying = false
+        override suspend fun resume(): Boolean {
+            resumes++
+            return isPlayable
+        }
         override suspend fun awaitPlaying(): Boolean? = isPlayable.takeIf { isAwake != null }
         override suspend fun wakeFor(canOpen: () -> Boolean, attempt: suspend () -> Boolean): Boolean {
             wakes++
@@ -60,7 +67,7 @@ class PhonePlayerTest {
                     "/api/token" -> """{"access_token":"a","expires_in":3600,"refresh_token":"r"}"""
                     "/v1/me/player/devices" -> """{"devices":[$devices]}"""
                     "/v1/me/player" -> """{"is_playing":$isPlayingOnPc,"device":$activeDevice}"""
-                    else -> return MockResponse.Builder().code(404)
+                    else -> return MockResponse.Builder().code(playCode)
                         .body("""{"error":{"status":404,"message":"$playError"}}""").build()
                 }
                 return MockResponse.Builder().code(200).body(body).build()
@@ -175,6 +182,44 @@ class PhonePlayerTest {
         assertTrue(isPlayed)
         assertEquals(listOf("phone"), played)
         assertEquals(0, spotify.wakes)
+    }
+
+    private fun resume(spotify: LocalSpotify, device: Device?) = runBlocking {
+        PhonePlayer(api, spotify).resume(device?.let { PlaybackResponse(device = it) }, {})
+    }
+
+    @Test
+    fun `재생 중인 기기가 없으면 재생 단추가 휴대폰을 깨운다`() {
+        val spotify = FakeSpotify(isAwake = false)
+
+        assertTrue(resume(spotify, device = null))
+        assertEquals(1, spotify.resumes)
+    }
+
+    @Test
+    fun `꺼진 휴대폰이 마지막 기기로 남아 있어도 깨운다`() {
+        val spotify = FakeSpotify(isAwake = false)
+
+        assertTrue(resume(spotify, Device("phone", PHONE, "Smartphone", isActive = true)))
+        assertEquals(1, spotify.resumes)
+    }
+
+    @Test
+    fun `PC 에서 멈춘 곡은 PC 에서 잇는다`() {
+        playCode = 200
+        val spotify = FakeSpotify(isAwake = false)
+
+        assertTrue(resume(spotify, Device("pc", "PC", "Computer", isActive = true)))
+        assertEquals(0, spotify.resumes)
+    }
+
+    @Test
+    fun `PC 가 그사이 꺼졌으면 휴대폰에서 잇는다`() {
+        playError = "Device not found"
+        val spotify = FakeSpotify(isAwake = false)
+
+        assertTrue(resume(spotify, Device("pc", "PC", "Computer", isActive = true)))
+        assertEquals(1, spotify.resumes)
     }
 
     @Test
