@@ -245,9 +245,14 @@ class SpotifyApi(
                 throw tooManyRequests(pauseMs)
             }
             val error = runCatching { SpotifyJson.decodeFromString<ErrorResponse>(text).error }.getOrNull()
+                ?.let { body -> if (isDeviceMissing(it.code, body)) body.copy(reason = NO_ACTIVE_DEVICE) else body }
             throw SpotifyException(it.code, error?.reason, describe(it.code, error))
         }
     }
+
+    /** 고른 기기가 그사이 꺼졌으면 이유 없이 "Device not found" 만 온다. 곡이나 목록이 없다는 404 와 가린다. */
+    private fun isDeviceMissing(status: Int, error: ErrorBody): Boolean =
+        status == HTTP_NOT_FOUND && error.message.orEmpty().contains("device", ignoreCase = true)
 
     private fun tooManyRequests(waitMs: Long): SpotifyException {
         val seconds = (waitMs + 999) / 1000

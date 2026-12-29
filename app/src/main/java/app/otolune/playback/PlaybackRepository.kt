@@ -15,7 +15,10 @@ import app.otolune.spotify.Track
 import app.otolune.userMessage
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,7 +49,11 @@ class PlaybackRepository(
     private val auth: SpotifyAuth,
     private val waker: SpotifyWaker,
 ) {
+    private val phonePlayer = PhonePlayer(api, waker)
     private var isAppVisible = false
+
+    /** 가장 최근에 고른 곡을 트는 작업. */
+    private var playJob: Job? = null
     private val refreshLock = Mutex()
     private val likeLock = Mutex()
     private val web = MutableStateFlow<NowPlaying?>(null)
@@ -296,7 +304,7 @@ class PlaybackRepository(
     suspend fun play(tracks: List<Track>, index: Int, contextUri: String?, shuffle: Boolean? = null) = reporting {
         val playable = tracks.drop(index).filterNot { it.isLocal }.map { it.uri }
         if (playable.isEmpty()) throw UserException(Message(R.string.error_track))
-        onSomeDevice(canWake = true) { device ->
+        onPhoneUnlessElsewhere { device ->
             if (contextUri != null) {
                 api.playInContext(contextUri, playable.first(), device)
             } else {
@@ -309,31 +317,30 @@ class PlaybackRepository(
     }
 
     /** 듣던 자리부터 튼다. 그 곡이 이제 목록에 없으면 false 다. */
-    suspend fun resume(point: ResumePoint): Boolean {
-        var isPlayed = true
+    suspend fun resume(point: ResumePoint): Boolean = try {
         reporting {
-            onSomeDevice(canWake = true) { device ->
-                isPlayed = try {
+            onPhoneUnlessElsewhere { device ->
+                try {
                     api.playInContext(point.contextUri, point.trackUri, device, point.positionMs)
-                    true
                 } catch (e: SpotifyException) {
                     // 요청 한도나 서버 오류로 듣던 자리를 잊지 않게, 곡을 찾지 못한 응답만 가린다.
                     if (e.reason == SpotifyApi.NO_ACTIVE_DEVICE || e.status !in GONE_STATUSES) throw e
-                    false
+                    throw GoneException()
                 }
             }
-            if (!isPlayed) return@reporting
             delay(SETTLE_MS)
             refresh()
         }
-        return isPlayed
+        true
+    } catch (_: GoneException) {
+        false
     }
 
     /** 다음 곡 목록의 한 곡으로 바로 넘어간다. 듣던 플레이리스트·앨범이 있으면 그 안에서 이어진다. */
     suspend fun playUpNext(uri: String) = reporting {
         val context = api.playback()?.context?.takeIf { it.type in SEEKABLE_CONTEXTS }
         val rest = api.queue().map { it.uri }.dropWhile { it != uri }.ifEmpty { listOf(uri) }
-        onSomeDevice { device ->
+        onPhoneUnlessElsewhere { device ->
             if (context == null || !playedInContext(context.uri, uri, device)) api.playTracks(rest, device)
         }
         delay(SETTLE_MS)
@@ -380,16 +387,28 @@ class PlaybackRepository(
     private fun noDevice() =
         SpotifyException(SpotifyApi.HTTP_NOT_FOUND, SpotifyApi.NO_ACTIVE_DEVICE, Message(R.string.error_no_device))
 
-    /**
-     * 재생 중인 기기가 없어 거절되면, 켜져 있는 기기를 골라 한 번 더 시도한다.
-     * canWake 면 켜진 기기가 없을 때 이 휴대폰의 Spotify 를 깨운다. 듣던 곡이 잠깐 나올 수 있어 재생할 때만 쓴다.
-     */
-    private suspend fun onSomeDevice(canWake: Boolean = false, command: suspend (String?) -> Unit) {
+    /** 고른 곡을 튼다. 다른 기기에서 듣는 중이 아니면 이 휴대폰의 Spotify 를 깨워서라도 휴대폰에서 튼다. */
+    private suspend fun onPhoneUnlessElsewhere(command: suspend (String?) -> Unit) {
+        // 깨우는 동안 다른 곡을 누르면 나중에 누른 곡만 튼다.
+        val mine = currentCoroutineContext().job
+        val before = playJob
+        playJob = mine
+        if (before != mine) before?.cancelAndJoin()
+        val isPlayed = phonePlayer.play(
+            canOpen = { isAppVisible },
+            onWaking = { announce(Message(R.string.waking_spotify)) },
+            command = command,
+        )
+        if (!isPlayed) throw noDevice()
+    }
+
+    /** 재생 중인 기기가 없어 거절되면, 켜져 있는 기기를 골라 한 번 더 시도한다. */
+    private suspend fun onSomeDevice(command: suspend (String?) -> Unit) {
         try {
             command(null)
         } catch (e: SpotifyException) {
             if (e.status != SpotifyApi.HTTP_NOT_FOUND) throw e
-            val target = usableDevice() ?: (if (canWake) wakeDevice() else null) ?: throw noDevice()
+            val target = usableDevice() ?: throw noDevice()
             command(target.id)
         }
     }
@@ -397,16 +416,6 @@ class PlaybackRepository(
     private suspend fun usableDevice(): Device? {
         val usable = api.devices().filter { it.id != null && !it.isRestricted }
         return usable.firstOrNull { it.type == "Smartphone" } ?: usable.firstOrNull()
-    }
-
-    /** Spotify 를 깨워도 기기 목록에는 조금 늦게 나타난다. */
-    private suspend fun wakeDevice(): Device? {
-        if (!waker.wake()) return null
-        repeat(WAKE_TRIES) {
-            usableDevice()?.let { return it }
-            delay(WAKE_RETRY_MS)
-        }
-        return null
     }
 
     private suspend fun control(
@@ -440,14 +449,15 @@ class PlaybackRepository(
         }
     }
 
+    /** 듣던 곡이 이제 목록에 없다. */
+    private class GoneException : Exception()
+
     private companion object {
         val GONE_STATUSES = setOf(400, SpotifyApi.HTTP_NOT_FOUND)
         const val PLACE_DELAY_MS = 3_000L
         const val LIKED_RETRY_MS = 5_000L
         const val PAUSE_TRIES = 3
         const val PAUSE_RETRY_MS = 2_000L
-        const val WAKE_TRIES = 5
-        const val WAKE_RETRY_MS = 1_000L
         const val TAG = "Playback"
 
         /** 안에서 곡을 골라 재생할 수 있는 종류. */

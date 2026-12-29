@@ -11,6 +11,7 @@
     <string name="library">Library</string>
     <string name="settings">Settings</string>
     <string name="back">Back</string>
+    <string name="waking_spotify">Starting Spotify on this phone…</string>
     <string name="open_spotify">Open Spotify</string>
     <string name="open_in_spotify">Open in Spotify</string>
     <string name="open_player">Open player</string>
