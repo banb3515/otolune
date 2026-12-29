@@ -40,7 +40,8 @@
 - **Library your way.** List or grid, five sort orders, and long-press drag for a custom order.
 - **Swipe to skip.** On the floating player, swipe left for the next song and right for the previous one.
 - **Home screen widget.** The layout follows the size you give it, with a progress bar, shuffle and repeat. The largest one lists the next songs, and tapping one plays it.
-- **Notification player.** Shows the reading next to the title, and stays, paused, after Spotify closes. Press play there and Spotify wakes up and picks up where you left off.
+- **Notification player.** Shows the reading next to the title, and stays, paused, after Spotify closes. Press play there and Spotify wakes up and picks up where you left off. Settings has shortcuts to hide Spotify’s own player and to exclude Otolune from battery saving.
+- **Plays on this phone.** Pick a song and it plays on your phone, even if Spotify is closed. If you are already listening on another device, it plays there.
 - **Double-tap to like.** On the player screen, double-tap the cover to like a song, or swipe it to skip.
 - **Karaoke numbers.** Shows the TJ and KY numbers for Korean karaoke rooms on the player screen and in the song menu. Off by default; turn it on in settings.
 - **Where a song is saved.** The song menu shows which of your playlists already have the song, and Otolune asks before adding it twice.
