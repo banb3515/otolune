@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import app.otolune.MainActivity
 import app.otolune.R
@@ -50,6 +52,17 @@ class NotificationPlayer(
     private val _isEnabled = MutableStateFlow(options[ENABLED] != OFF)
     private var session: MediaSession? = null
     private var shown: Shown? = null
+
+    /** 불러오는 중으로 바꾸고 기다리다 끊겼으면 true. 같은 상태가 다시 와도 마저 바꿔야 한다. */
+    private var isHalfShown = false
+
+    /** 앱이 얼지 않게 붙들고 있는 서비스. */
+    private var service: PlayerService? = null
+    private var isServiceStarting = false
+    private var latest: Notification? = null
+
+    /** 서비스에 걸 알림. 시작을 부탁한 뒤 앱이 새로 켜졌으면 아직 곡이 없어 빈 알림을 준다. */
+    fun latest(): Notification = latest ?: Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification).build()
 
     /** 사용자가 밀어서 지웠으면 다시 재생할 때까지 띄우지 않는다. */
     private var isDismissed = false
@@ -108,10 +121,13 @@ class NotificationPlayer(
     /** 미디어 세션이 붙은 알림은 Android 13 이상에서도 알림 권한 없이 표시된다. */
     @SuppressLint("NotificationPermission")
     private suspend fun show(track: NowPlaying, isLiked: Boolean?) {
+        // 기다리는 사이에 밀어서 지웠을 수 있다.
+        if (isDismissed) return
+        if (shown != null) keepAlive()
         val reading = pronunciation.reading(track.title)
         val next = Shown(track, if (reading == null) track.title else "${track.title} ($reading)", isLiked)
         val before = shown
-        if (next == before) return
+        if (next == before && !isHalfShown) return
         val session = session ?: createSession().also { session = it }
 
         val isSameCard = before != null && before.title == next.title && before.track.artist == track.artist &&
@@ -121,17 +137,57 @@ class NotificationPlayer(
         // Spotify 뒤로 밀리므로, 불러오는 중을 거쳐 Spotify 보다 늦게 재생을 시작한다.
         val isStarting = track.isPlaying && !track.isLoading
         if (isStarting && hasReloaded && before != null && !before.track.isLoading) {
+            isHalfShown = true
             session.setPlaybackState(stateOf(next.copy(track = track.copy(isLoading = true))))
             delay(SETTLE_MS)
         }
         session.setPlaybackState(stateOf(next))
+        isHalfShown = false
         if (!track.isLoading) hasReloaded = false
         // 재생 위치만 바뀌었으면 알림은 그대로 둔다.
-        if (!isSameCard || before.track.isPlaying != track.isPlaying) manager.notify(ID, notificationOf(next, session))
+        if (!isSameCard || before.track.isPlaying != track.isPlaying) post(notificationOf(next, session))
         shown = next
     }
 
+    @SuppressLint("NotificationPermission")
+    private fun post(notification: Notification) {
+        latest = notification
+        manager.notify(ID, notification)
+        keepAlive()
+    }
+
+    private fun keepAlive() {
+        if (service != null || isServiceStarting) return
+        try {
+            context.startForegroundService(Intent(context, PlayerService::class.java))
+            isServiceStarting = true
+        } catch (e: IllegalStateException) {
+            // 화면 뒤에서는 시스템이 막을 때가 있다. 알림은 이미 떴고, 다음에 바뀔 때 다시 해 본다.
+            Log.i(TAG, "플레이어 서비스를 지금은 시작할 수 없습니다: ${e.message}")
+        }
+    }
+
+    fun attach(started: PlayerService) {
+        isServiceStarting = false
+        service = started
+        if (shown == null) release()
+    }
+
+    fun detach(stopped: PlayerService) {
+        isServiceStarting = false
+        if (service === stopped) service = null
+    }
+
+    private fun release() {
+        service?.run {
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+        service = null
+    }
+
     private fun hide() {
+        release()
         manager.cancel(ID)
         session?.release()
         session = null
@@ -205,15 +261,15 @@ class NotificationPlayer(
         PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private companion object {
-        const val TAG = "OtolunePlayer"
-        const val CHANNEL = "player"
+    companion object {
         const val ID = 1
-        const val LIKE = "like"
-        const val DISMISSED = "app.otolune.PLAYER_DISMISSED"
-        const val ENABLED = "enabled"
-        const val OFF = "off"
-        const val ACTIONS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
+        private const val TAG = "OtolunePlayer"
+        private const val CHANNEL = "player"
+        private const val LIKE = "like"
+        private const val DISMISSED = "app.otolune.PLAYER_DISMISSED"
+        private const val ENABLED = "enabled"
+        private const val OFF = "off"
+        private const val ACTIONS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO
     }
 }

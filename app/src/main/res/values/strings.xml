@@ -105,6 +105,13 @@
     <string name="notification_description">Shows a player with the pronunciation in your notifications. It appears separately from Spotify’s own player.</string>
     <string name="session_title">Playback sync</string>
     <string name="session_allowed">Synced with Spotify on this phone. Song changes show up right away in the app and widgets.</string>
+    <string name="battery_title">Battery saving</string>
+    <string name="battery_description">Your phone may pause Otolune in the background to save battery. The notification player and widgets then fall behind. Allow Otolune to keep running to prevent this.</string>
+    <string name="battery_allowed">Otolune is excluded from battery saving.</string>
+    <string name="battery_allow">Exclude from battery saving</string>
+    <string name="spotify_player_title">Hide Spotify’s player</string>
+    <string name="spotify_player_description">To see only Otolune’s player, turn off Spotify’s playback notifications on the next screen. Music keeps playing.</string>
+    <string name="spotify_player_open">Open Spotify notification settings</string>
     <string name="session_description">Allow notification access to see song changes right away in the app and widgets. Otolune only uses Spotify playback info and doesn’t read your notifications.</string>
     <string name="session_allow">Allow notification access</string>
     <string name="widget_title">Home screen widget</string>

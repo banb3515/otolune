@@ -1,7 +1,9 @@
 package app.otolune.ui
 
+import android.annotation.SuppressLint
 import android.app.LocaleManager
 import android.appwidget.AppWidgetManager
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
@@ -9,7 +11,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.LocaleList
+import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -56,10 +60,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.otolune.R
 import app.otolune.karaoke.KaraokeBrand
+import app.otolune.playback.SPOTIFY_PACKAGE
 import app.otolune.playback.SpotifySessionListener
 import app.otolune.reading.ReadingBackup
 import app.otolune.reading.ReadingScript
@@ -68,6 +74,8 @@ import app.otolune.widget.PlayerWidgetReceiver
 import java.security.MessageDigest
 import kotlinx.coroutines.launch
 
+/** Spotify 앱이 재생 알림에 쓰는 채널. */
+private const val SPOTIFY_PLAYER_CHANNEL = "playback_channel"
 private const val DASHBOARD_URL = "https://developer.spotify.com/dashboard"
 
 /** isFirstRun 이면 로그인 전 첫 화면이라 뒤로 갈 곳이 없다. */
@@ -92,6 +100,8 @@ fun SettingsScreen(model: AppViewModel, isFirstRun: Boolean, onLogin: () -> Unit
         ReadingSection(model)
         KaraokeSection(model)
         NotificationSection(model)
+        BatterySection()
+        SpotifyPlayerSection()
         ReleaseSection(model)
         SessionSection(model)
         WidgetSection()
@@ -303,6 +313,61 @@ private fun NotificationSection(model: AppViewModel) {
         isEnabled,
         model.notificationPlayer::setEnabled,
     )
+}
+
+/** 갤럭시는 화면에 없는 앱을 몇 초 만에 얼려 플레이어와 위젯이 늦게 바뀐다. */
+@Composable
+private fun BatterySection() {
+    val context = LocalContext.current
+    var isExempt by remember { mutableStateOf(isBatteryExempt(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { isExempt = isBatteryExempt(context) }
+    Section(
+        stringResource(R.string.battery_title),
+        stringResource(if (isExempt) R.string.battery_allowed else R.string.battery_description),
+    ) {
+        if (!isExempt) Button(onClick = { requestBatteryExemption(context) }) { Text(stringResource(R.string.battery_allow)) }
+    }
+}
+
+private fun isBatteryExempt(context: Context): Boolean =
+    context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+/** Play 스토어는 이 창을 띄우는 앱을 제한하지만 이 앱은 GitHub 로만 배포한다. */
+@SuppressLint("BatteryLife")
+private fun requestBatteryExemption(context: Context) = openSettings(
+    context,
+    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()),
+    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+)
+
+/** 다른 앱의 알림은 대신 끌 수 없어, Spotify 의 재생 알림을 끄는 화면을 열어 준다. */
+@Composable
+private fun SpotifyPlayerSection() {
+    val context = LocalContext.current
+    Section(stringResource(R.string.spotify_player_title), stringResource(R.string.spotify_player_description)) {
+        OutlinedButton(
+            onClick = {
+                openSettings(
+                    context,
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, SPOTIFY_PACKAGE)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, SPOTIFY_PLAYER_CHANNEL),
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, SPOTIFY_PACKAGE),
+                )
+            },
+        ) { Text(stringResource(R.string.spotify_player_open)) }
+    }
+}
+
+/** 기기에 없는 설정 화면이면 다음 것을 연다. */
+private fun openSettings(context: Context, vararg screens: Intent) {
+    for (screen in screens) {
+        try {
+            return context.startActivity(screen)
+        } catch (e: ActivityNotFoundException) {
+            Log.w("Settings", "설정 화면이 없습니다: ${screen.action}", e)
+        }
+    }
 }
 
 @Composable

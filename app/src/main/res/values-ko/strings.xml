@@ -103,6 +103,13 @@
     <string name="notification_description">발음이 포함된 플레이어를 알림창에 표시합니다. Spotify의 플레이어와는 별도로 표시됩니다.</string>
     <string name="session_title">재생 정보 연동</string>
     <string name="session_allowed">휴대폰의 Spotify와 연동되어 곡이 바뀌면 앱과 위젯에 바로 반영됩니다.</string>
+    <string name="battery_title">배터리 절전</string>
+    <string name="battery_description">휴대폰이 배터리를 아끼려고 뒤에 있는 Otolune을 멈출 수 있습니다. 그러면 알림창 플레이어와 위젯이 늦게 바뀝니다. 절전에서 제외하면 멈추지 않습니다.</string>
+    <string name="battery_allowed">Otolune이 배터리 절전에서 제외되어 있습니다.</string>
+    <string name="battery_allow">절전에서 제외하기</string>
+    <string name="spotify_player_title">Spotify 플레이어 숨기기</string>
+    <string name="spotify_player_description">Otolune 플레이어만 보려면 다음 화면에서 Spotify의 재생 알림을 끄세요. 음악은 그대로 재생됩니다.</string>
+    <string name="spotify_player_open">Spotify 알림 설정 열기</string>
     <string name="session_description">알림 접근을 허용하면 곡이 바뀔 때 앱과 위젯에 바로 반영됩니다. Spotify 재생 정보만 사용하며 알림 내용은 읽지 않습니다.</string>
     <string name="session_allow">알림 접근 허용하기</string>
     <string name="widget_title">홈 화면 위젯</string>
