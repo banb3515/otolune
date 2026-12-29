@@ -87,7 +87,7 @@ class NotificationPlayer(
         }
         ContextCompat.registerReceiver(context, dismissed, IntentFilter(DISMISSED), ContextCompat.RECEIVER_NOT_EXPORTED)
         // Spotify 가 꺼져 세션이 사라지면 마지막 곡을 멈춘 모습으로 남긴다.
-        val lastKnown = phone.state.scan<NowPlaying?, NowPlaying?>(null) { before, now -> now ?: before?.paused() }
+        val lastKnown = phone.state.scan<NowPlaying?, NowPlaying?>(null) { before, now -> now ?: before?.pausedAt(SystemClock.elapsedRealtime()) }
         scope.launch {
             combine(lastKnown, playback.state, playback.liked, _isEnabled, pronunciation.revision) { phoneTrack, merged, liked, isEnabled, _ ->
                 // 휴대폰 세션에는 곡 주소가 없을 때가 있어, 같은 곡이면 합친 상태에서 가져온다.
@@ -112,11 +112,6 @@ class NotificationPlayer(
     private fun createChannel() = manager.createNotificationChannel(
         NotificationChannel(CHANNEL, context.getString(R.string.player_channel), NotificationManager.IMPORTANCE_LOW),
     )
-
-    private fun NowPlaying.paused(): NowPlaying {
-        val now = SystemClock.elapsedRealtime()
-        return copy(isPlaying = false, isLoading = false, positionMs = positionAt(now), measuredAt = now)
-    }
 
     /** 미디어 세션이 붙은 알림은 Android 13 이상에서도 알림 권한 없이 표시된다. */
     @SuppressLint("NotificationPermission")

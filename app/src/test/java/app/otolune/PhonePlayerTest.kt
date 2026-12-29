@@ -97,6 +97,17 @@ class PhonePlayerTest {
     }
 
     @Test
+    fun `꺼진 휴대폰에서 재생 중이라는 답은 믿지 않고 휴대폰을 깨운다`() {
+        isPlayingOnPc = true
+        activeDevice = PHONE_JSON
+        val spotify = FakeSpotify(isAwake = false)
+
+        assertTrue(play(spotify))
+        assertEquals(listOf("phone"), played)
+        assertEquals(1, spotify.wakes)
+    }
+
+    @Test
     fun `PC 가 켜져만 있으면 휴대폰을 깨워 휴대폰에서 튼다`() {
         val spotify = FakeSpotify(isAwake = false)
 

@@ -48,6 +48,7 @@ class PlaybackRepository(
     private val api: SpotifyApi,
     private val auth: SpotifyAuth,
     private val waker: SpotifyWaker,
+    private val last: LastTrack,
 ) {
     private val phonePlayer = PhonePlayer(api, waker)
     private var isAppVisible = false
@@ -61,9 +62,13 @@ class PlaybackRepository(
     private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     val state: StateFlow<NowPlaying?> =
-        combine(phone.state, web) { phoneState, webState ->
-            NowPlaying.choose(phoneState, webState, SystemClock.elapsedRealtime())
+        combine(phone.state, phone.isListening, web) { phoneState, isListening, webState ->
+            val real = if (isListening) NowPlaying.withoutGhost(webState, phoneState, waker.deviceName, phone.last) else webState
+            NowPlaying.choose(phoneState, real, SystemClock.elapsedRealtime())
         }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** 화면에 보여 줄 곡. 아무 데서도 재생하지 않으면 마지막 곡을 멈춘 모습으로 남긴다. */
+    val shown: StateFlow<NowPlaying?> = last.track
 
     private val _place = MutableStateFlow<PlayPlace?>(null)
 
@@ -78,6 +83,10 @@ class PlaybackRepository(
     val notices: SharedFlow<Notice> = _notices.asSharedFlow()
 
     init {
+        scope.launch {
+            // 앱을 막 켰을 때의 null 은 아직 모른다는 뜻이라, 저장해 둔 곡이 그대로 남는다.
+            state.collect { last.follow(it, SystemClock.elapsedRealtime()) }
+        }
         scope.launch {
             combine(state.map { it?.uri }.distinctUntilChanged(), auth.isLoggedIn) { uri, isLoggedIn ->
                 uri.takeIf { isLoggedIn }
@@ -103,6 +112,7 @@ class PlaybackRepository(
             auth.isLoggedIn.collect { isLoggedIn ->
                 if (!isLoggedIn) {
                     web.value = null
+                    if (phone.state.value == null) last.clear()
                     _place.value = null
                     _liked.value = emptyMap()
                 }
@@ -198,11 +208,12 @@ class PlaybackRepository(
     suspend fun togglePlay() {
         val shouldPlay = state.value?.isPlaying != true
         control(
+            wakes = false,
             onPhone = { if (shouldPlay) it.play() else it.pause() },
             onWeb = {
                 // 앱이 막 켜졌거나 오래 쉬었으면 들고 있는 상태가 옛것일 수 있다.
                 val current = if (auth.isLoggedIn.value) api.playback() else null
-                if ((current?.isPlaying == true) != shouldPlay) setPlaying(current, shouldPlay)
+                if (phonePlayer.isPlaying(current) != shouldPlay) setPlaying(current, shouldPlay)
             },
         )
     }
@@ -230,7 +241,7 @@ class PlaybackRepository(
         // 절전에서 막 깨어나면 네트워크가 늦게 붙는다.
         repeat(PAUSE_TRIES) {
             try {
-                if (api.playback()?.isPlaying == true) api.pause()
+                if (phonePlayer.isPlaying(api.playback())) api.pause()
                 quietly { refresh() }
                 return true
             } catch (e: IOException) {
@@ -244,7 +255,7 @@ class PlaybackRepository(
     val isPlayingOnPhone: Boolean get() = phone.state.value?.isPlaying == true
 
     /** 지금 재생 중인 PC·스피커의 음량. 바꿀 수 없는 기기면 null 이다. */
-    fun otherDeviceVolume(): Volume? = web.value?.takeIf { it.isPlaying }?.let { current ->
+    fun otherDeviceVolume(): Volume? = state.value?.takeIf { it.source == Source.WEB && it.isPlaying }?.let { current ->
         current.deviceVolume?.let { WebVolume(api, current.deviceId, it) }
     }
 
@@ -258,9 +269,9 @@ class PlaybackRepository(
         web.update { if (it?.deviceId == device.id) it?.copy(deviceVolume = percent) else it }
     }
 
-    suspend fun next() = control({ it.skipToNext() }, { api.next() })
+    suspend fun next() = control(onPhone = { it.skipToNext() }, onWeb = { api.next() })
 
-    suspend fun previous() = control({ it.skipToPrevious() }, { api.previous() })
+    suspend fun previous() = control(onPhone = { it.skipToPrevious() }, onWeb = { api.previous() })
 
     /** previous 는 곡이 조금 지났으면 처음으로만 돌아간다. 이것은 언제나 앞 곡으로 간다. */
     suspend fun previousTrack() = control(
@@ -423,10 +434,16 @@ class PlaybackRepository(
         return usable.firstOrNull { it.type == "Smartphone" } ?: usable.firstOrNull()
     }
 
+    /** wakes 면 아무 데서도 재생할 수 없을 때 이 휴대폰의 Spotify 를 깨운 뒤 조작한다. */
     private suspend fun control(
+        wakes: Boolean = true,
         onPhone: (MediaController.TransportControls) -> Unit,
         onWeb: suspend () -> Unit,
     ) = reporting {
+        if (wakes && isNothingOn()) {
+            announce(Message(R.string.waking_spotify))
+            if (!waker.wake()) throw noDevice()
+        }
         val controls = phone.controls
         if (controls != null && state.value?.source != Source.WEB) {
             onPhone(controls)
@@ -436,6 +453,10 @@ class PlaybackRepository(
             refresh()
         }
     }
+
+    /** 휴대폰의 Spotify 가 꺼졌고 다른 기기에서도 듣고 있지 않다. */
+    private fun isNothingOn(): Boolean =
+        waker.isAwake == false && state.value.let { it == null || it.deviceName == waker.deviceName }
 
     private suspend fun reporting(block: suspend () -> Unit) {
         try {

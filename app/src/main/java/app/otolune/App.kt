@@ -9,6 +9,7 @@ import app.otolune.karaoke.KaraokeSource
 import app.otolune.library.LibraryIndex
 import app.otolune.library.LibraryOptions
 import app.otolune.library.SearchHistory
+import app.otolune.playback.LastTrack
 import app.otolune.playback.NotificationPlayer
 import app.otolune.playback.PhoneSession
 import app.otolune.playback.PlaybackRepository
@@ -86,7 +87,7 @@ class AppGraph(private val context: Context) {
     val copyRemover = CopyRemover(api, settings("copy_remover"))
     val phoneSession = PhoneSession(context)
     private val waker = SpotifyWaker(context, phoneSession)
-    val playback = PlaybackRepository(scope, phoneSession, api, auth, waker)
+    val playback = PlaybackRepository(scope, phoneSession, api, auth, waker, LastTrack(settings("last_track")))
     val pronunciation = PronunciationStore(JapaneseReader(), settings("reading_edits"), settings("reading")) {
         if (Locale.getDefault().language == Locale.KOREAN.language) ReadingScript.HANGUL else ReadingScript.ROMAJI
     }

@@ -29,7 +29,7 @@ interface LocalSpotify {
 class PhonePlayer(private val api: SpotifyApi, private val spotify: LocalSpotify) {
     /** command 는 기기 id 를 받아 재생한다. null 이면 지금 재생 중인 기기다. 끝내 틀지 못하면 false 다. */
     suspend fun play(canOpen: () -> Boolean, onWaking: () -> Unit, command: suspend (String?) -> Unit): Boolean {
-        val isPlayingSomewhere = spotify.isPlaying || api.playback()?.isPlaying == true
+        val isPlayingSomewhere = spotify.isPlaying || isPlaying(api.playback())
         if (isPlayingSomewhere && isAccepted(null, command)) return true
         // 꺼진 뒤에도 목록에 잠깐 남아 있으므로, 꺼진 것을 알면 목록을 믿지 않는다.
         if (spotify.isAwake != false) {
@@ -38,6 +38,13 @@ class PhonePlayer(private val api: SpotifyApi, private val spotify: LocalSpotify
         }
         onWaking()
         return spotify.wakeFor(canOpen) { tryOnPhone(command) }
+    }
+
+    /** 정말 재생 중인지. 휴대폰의 Spotify 가 꺼져도 서버는 한동안 휴대폰에서 재생 중이라고 답한다. */
+    fun isPlaying(current: PlaybackResponse?): Boolean {
+        if (current?.isPlaying != true) return false
+        val isHere = current.device?.name == spotify.deviceName
+        return !isHere || spotify.isAwake == null || spotify.isPlaying
     }
 
     /** 듣던 곡을 잇는다. 다른 기기에서 듣다 멈췄으면 그 기기에서, 아니면 이 휴대폰에서 튼다. current 는 방금 물은 상태다. */

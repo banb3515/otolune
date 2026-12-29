@@ -34,6 +34,8 @@ data class NowPlaying(
         return (positionMs + elapsed).coerceIn(0, upper)
     }
 
+    fun pausedAt(now: Long) = copy(isPlaying = false, isLoading = false, positionMs = positionAt(now), measuredAt = now)
+
     fun isSameTrack(other: NowPlaying?): Boolean =
         other != null && if (uri != null && other.uri != null) uri == other.uri else title == other.title
 
@@ -72,6 +74,17 @@ data class NowPlaying(
                 deviceId = response.device?.id,
                 deviceVolume = response.device?.volumePercent?.takeIf { response.device.supportsVolume },
             )
+        }
+
+        /**
+         * 휴대폰의 Spotify 가 꺼져도 서버는 한동안 휴대폰에서 재생 중이라고 답한다. 휴대폰이 조용하면 멈춘 것으로 고친다.
+         * last 는 꺼지기 직전 휴대폰의 상태다. 서버가 알려 주는 위치는 계속 흐를 수 있어, 같은 곡이면 이것을 쓴다.
+         */
+        fun withoutGhost(web: NowPlaying?, phone: NowPlaying?, phoneName: String?, last: NowPlaying?): NowPlaying? {
+            val isGhost = web != null && web.isPlaying && phoneName != null && web.deviceName == phoneName && phone?.isPlaying != true
+            if (!isGhost) return web
+            val stopped = web.copy(isPlaying = false)
+            return if (last != null && last.isSameTrack(web)) stopped.copy(positionMs = last.positionMs) else stopped
         }
 
         /**

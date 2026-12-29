@@ -30,7 +30,14 @@ class PhoneSession(private val context: Context) {
 
     /** 세션에서 매번 다시 읽으면 같은 표지가 새 비트맵으로 와서, 받은 것을 들고 있는다. */
     private var track: MediaMetadata? = null
-    private var isListening = false
+    private val _isListening = MutableStateFlow(false)
+
+    /** 휴대폰의 재생을 지켜보고 있는지. 아니면 state 가 null 이어도 꺼졌다는 뜻이 아니다. */
+    val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+
+    /** Spotify 가 꺼지기 직전의 상태. 그 자리에 멈춘 것으로 적는다. */
+    var last: NowPlaying? = null
+        private set
 
     val controls: MediaController.TransportControls? get() = controller?.transportControls
 
@@ -52,16 +59,16 @@ class PhoneSession(private val context: Context) {
 
     /** 메인 스레드에서 부른다. 알림 접근 권한이 없으면 아무 일도 하지 않는다. */
     fun start() {
-        if (isListening || !hasPermission()) return
+        if (_isListening.value || !hasPermission()) return
         manager.addOnActiveSessionsChangedListener(sessionsChanged, component, mainHandler)
-        isListening = true
         attach(manager.getActiveSessions(component))
+        _isListening.value = true
     }
 
     fun stop() {
-        if (!isListening) return
+        if (!_isListening.value) return
         manager.removeOnActiveSessionsChangedListener(sessionsChanged)
-        isListening = false
+        _isListening.value = false
         attach(emptyList())
     }
 
@@ -76,7 +83,9 @@ class PhoneSession(private val context: Context) {
     }
 
     private fun publish() {
-        _state.value = controller?.let(::read)
+        val next = controller?.let(::read)
+        if (next == null) _state.value?.let { last = it.pausedAt(SystemClock.elapsedRealtime()) }
+        _state.value = next
     }
 
     private fun read(controller: MediaController): NowPlaying? {

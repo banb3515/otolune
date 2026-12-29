@@ -355,6 +355,28 @@ class SpotifyTest {
     }
 
     @Test
+    fun `휴대폰의 Spotify 가 꺼지면 서버가 재생 중이라고 해도 그 자리에 멈춘다`() {
+        val web = playing(Source.WEB, "A", isPlaying = true, at = 200).copy(deviceName = "폰", positionMs = 4_000)
+        val last = playing(Source.PHONE, "A", isPlaying = true, at = 0).pausedAt(1_500)
+
+        val real = NowPlaying.withoutGhost(web, phone = null, phoneName = "폰", last = last)
+        assertEquals(false, real?.isPlaying)
+        assertEquals(last.positionMs, real?.positionAt(60_000))
+        assertEquals(4_000L, NowPlaying.withoutGhost(web, null, "폰", last.copy(title = "B"))?.positionAt(60_000))
+    }
+
+    @Test
+    fun `다른 기기나 휴대폰에서 정말 재생 중이면 서버의 답을 그대로 쓴다`() {
+        val web = playing(Source.WEB, "A", isPlaying = true, at = 200).copy(deviceName = "PC")
+        val phone = playing(Source.PHONE, "A", isPlaying = true, at = 100)
+
+        assertEquals(web, NowPlaying.withoutGhost(web, phone = null, phoneName = "폰", last = null))
+        val here = web.copy(deviceName = "폰")
+        assertEquals(here, NowPlaying.withoutGhost(here, phone, "폰", last = null))
+        assertEquals(here, NowPlaying.withoutGhost(here, phone = null, phoneName = null, last = null))
+    }
+
+    @Test
     fun `재생 위치는 흐른 시간을 더하되 곡 길이를 넘지 않는다`() {
         val track = playing(Source.WEB, "A", isPlaying = true, at = 0)
         assertEquals(3000, track.positionAt(2000))

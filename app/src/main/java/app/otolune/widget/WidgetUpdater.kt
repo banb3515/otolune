@@ -266,7 +266,8 @@ class WidgetUpdater(
 
     private suspend fun showPaused() {
         val readings = readingsOf(listOf(state.title) + state.upNext.map { it.title })
-        val next = state.copy(isPlaying = false).withReadings(readings)
+        // state 에는 재생을 시작한 자리만 있다. 화면에 마지막으로 보인 자리에 멈춘다.
+        val next = state.copy(isPlaying = false, positionMs = _frame.value.state.positionMs).withReadings(readings)
         if (next == state) return
         state = next
         publish()

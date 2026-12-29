@@ -68,7 +68,8 @@ fun AppShell(
     onOpenSpotify: (String?) -> Unit,
 ) = Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     val isLoggedIn by model.auth.isLoggedIn.collectAsState()
-    val track by model.playback.state.collectAsState()
+    val track by model.playback.shown.collectAsState()
+    val live by model.playback.state.collectAsState()
     val cover = rememberTrackCover(track)
     val glow = rememberGlow(cover)
     LaunchedEffect(track?.title, track?.artist, track?.shuffle) { track?.let { model.updateNeighbors(it) } }
@@ -83,7 +84,7 @@ fun AppShell(
         LocalLanguageFade provides languageFade,
     ) { BoxWithConstraints(Modifier.fillMaxSize().recordTo(screen)) {
         val playing = track
-        val pose = rememberDeskPose(isEnabled = playing != null, width = maxWidth, height = maxHeight)
+        val pose = rememberDeskPose(isEnabled = live != null, width = maxWidth, height = maxHeight)
         // 닫으면 폈다가 다시 접을 때까지 뜨지 않는다.
         var isDeskClosed by remember(pose == null) { mutableStateOf(false) }
         val isDesk = pose != null && playing != null && !isDeskClosed
